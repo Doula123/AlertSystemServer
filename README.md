@@ -1,43 +1,102 @@
-# Bike incident server: first connection test
+# Bike incident server: reporting and cancellation
 
-This small Node.js server responds to `GET /health` with:
+The TTGO reports a warning to Render, and a button press requests cancellation
+of that same incident. This milestone implements checklist items 1 and 2. Email,
+the dashboard and persistent setup calibration are still pending.
+
+## Set up the existing Render service
+
+1. Push the updated server files to the connected `AlertSystemServer` repository.
+2. In Render, open the service's **Environment** settings and add
+   **DEVICE_API_KEY**. Use the value after `DEVICE_API_KEY=` in your local `.env`
+   file; the matching value is already in the TTGO sketch. Keep `.env` private.
+3. Keep Build Command `npm install`, Start Command `npm start`, and Health Check
+   Path `/health`. Save the environment change and deploy the updated code.
+4. Open `https://alertsystemserver.onrender.com/health`. It should include
+   `"apiVersion":2` and `"incidentApiReady":true`.
+5. Upload firmware v2.5, arm normally, wait for READY, and send `t`. Briefly press
+   the button after two or three seconds. It should stop the buzzer immediately;
+   Serial Monitor then reports the server's cancellation outcome.
+
+`t` creates a labelled `manual_test` record. A qualifying automatic detection
+creates `suspected_fall`. Neither sends email in this version.
+
+## Run and test locally
+
+Use Node 22. Run `npm start` in this folder; it loads `.env` if present.
+Run `npm test` for storage, deadline, retry, authentication and real HTTP tests.
+The server uses Node's built-in libraries; no external packages are required.
+
+The files have three jobs: `server.js` handles HTTP, `incidents.js` stores and
+updates records, and `incidents.test.js` checks the behavior.
+
+## Requests and replies
+
+All incident routes require the `X-Device-Key` header. `/health` is public.
+
+- `POST /incidents`: save one incident; HTTP 201 for a new record, 200 for a retry.
+- `POST /incidents/ID/cancel`: HTTP 200 if cancelled, 409 if the deadline has
+  passed, or 404 if the record does not exist. Send `{}` as the JSON body.
+- `GET /incidents/ID`: inspect that record (useful for testing and later status polling).
+
+Creation sends these fields:
 
 ```json
-{"status":"ok","service":"bike-incident-server"}
+{
+  "incidentId": "1234567890abcdef00000001",
+  "deviceId": "bike-001",
+  "kind": "manual_test",
+  "warningRemainingMs": 15000,
+  "cancelRequested": false,
+  "peakDeviationG": 0,
+  "tiltDegrees": 0
+}
 ```
 
-It checks request/reply communication. Incident storage, cancellation deadlines,
-email notifications, the dashboard and calibration commands come later.
-It uses Node's built-in HTTP library and has no external dependencies.
+The ID is generated once by the TTGO from a random boot ID and event counter;
+retries and cancellation keep using it. Server replies include the same ID,
+status, receive time, cancellation deadline, cancellation time and metrics.
+`X-Incident-Id` and `X-Incident-Status` response headers let the firmware confirm
+that an HTTP success actually acknowledges the expected incident. Deadlines are
+Unix milliseconds on the server clock.
 
-## Run on your computer
+## Timing and failure behavior
 
-Open a terminal in this folder and run `npm start`.
-Visit `http://localhost:3000/health`. Press Ctrl+C in the terminal to stop it.
+The TTGO includes the time remaining in its original local warning after making
+the TLS connection. The server grants at most 15 seconds. Retries of an existing
+ID keep the first deadline; they cannot extend it. An old report first uploaded
+after local expiry gets zero remaining time. The last network transit can still
+cause a small difference between the local and server deadlines.
 
-## Put this test server on Render
+Cancellation arriving at or after the server deadline is too late. A repeated
+cancellation of an already cancelled record is accepted. Cancellation made before
+any successful upload can be recorded in the first report. The server never
+reopens a cancelled or expired record. A restarted server cannot reconstruct a
+missing record from a cancellation request alone; that returns 404.
 
-1. Create a GitHub repository containing the files from **this folder only**.
-   The Arduino sketch is separate and currently contains your Wi-Fi password.
-2. In Render, choose **New → Web Service** and connect that repository.
-3. Choose **Node** as the language. Leave Root Directory empty if these files
-   are at the repository root.
-4. Build Command: `npm install`
-5. Start Command: `npm start`
-6. Health Check Path: `/health`
-7. The Free instance is sufficient for this initial connection test.
-8. After deployment, open `https://YOUR-SERVICE.onrender.com/health` using
-   the actual URL Render gives you. The JSON above should appear.
+Firmware keeps local sensing and the button running while its background sender
+waits for HTTP. It retains up to four pending incidents in RAM, retries temporary
+failures, reports permanent errors, and never silently overwrites a pending ID.
+A TTGO reset loses its RAM outbox. Server HTTP 401 means the keys differ; 503 can
+mean the server key has not been configured or the prototype's storage is full.
 
-Then we can give that URL to the TTGO and print the server's response in Serial
-Monitor. The TTGO sketch has not yet been changed to send server requests.
+## Storage and next milestone
 
-Free Render services sleep after 15 minutes without inbound traffic and may take
-time to wake. This matters for later deadline/email work: a reliable notification
-deadline cannot depend on an in-memory timer surviving service restarts or sleep.
-That behavior is outside this first connection test.
+Records are written to `data/incidents.json` before acknowledging them. The path
+can be changed with `DATA_FILE`. A file write failure returns an error and is
+not reported as a successful save. The small prototype is limited to 1000 records
+and one server process.
+
+**Render Free storage is temporary.** Its file can disappear on restart or
+redeployment. Durable storage and reliable email delivery remain to be added
+before the complete alert workflow is finished. No paid service is provisioned
+by this code. Free services can also sleep; open `/health` before the first
+physical test to wake the service.
+
+An uncancelled record is reported as `expired` when inspected after its deadline;
+there is no notification timer or email sender yet. Every record explicitly says
+`"notificationStatus":"not_implemented"`.
 
 References: [Render web services](https://render.com/docs/web-services),
-[Node version configuration](https://render.com/docs/node-version),
-[free service behavior](https://render.com/docs/free),
-[Node HTTP API](https://nodejs.org/api/http.html).
+[Render filesystem persistence](https://render.com/docs/disks),
+[free service behavior](https://render.com/docs/free).

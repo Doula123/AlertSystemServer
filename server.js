@@ -1,24 +1,87 @@
 import { createServer } from "node:http";
+import { timingSafeEqual } from "node:crypto";
+import { pathToFileURL } from "node:url";
+import { ApiError, IncidentStore, validId } from "./incidents.js";
 
-// Render supplies PORT. On your computer, the default is 3000.
-const port = Number(process.env.PORT || 3000);
-
-const server = createServer((request, response) => {
-  response.setHeader("Content-Type", "application/json");
-  response.setHeader("Cache-Control", "no-store");
-
-  // Opening /health checks that the server can receive and answer a request.
-  if (request.method === "GET" && request.url === "/health") {
-    response.writeHead(200);
-    response.end(JSON.stringify({ status: "ok", service: "bike-incident-server" }));
-    return;
+function send(response, code, body) {
+  const json = JSON.stringify(body);
+  if (body.incidentId) {
+    response.setHeader("X-Incident-Id", body.incidentId);
+    response.setHeader("X-Incident-Status", body.status);
   }
+  response.writeHead(code, {
+    "Content-Type": "application/json", "Cache-Control": "no-store",
+    "Content-Length": Buffer.byteLength(json),
+  });
+  response.end(json);
+}
 
-  response.writeHead(404);
-  response.end(JSON.stringify({ error: "Not found. Use GET /health." }));
-});
+function readJson(request) {
+  if (!request.headers["content-type"]?.startsWith("application/json"))
+    throw new ApiError(415, "Use application/json");
+  return new Promise((resolve, reject) => {
+    let body = "", size = 0;
+    request.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > 4096) { reject(new ApiError(413, "Request too large")); return; }
+      body += chunk;
+    });
+    request.on("end", () => {
+      try { resolve(JSON.parse(body)); }
+      catch { reject(new ApiError(400, "Invalid JSON")); }
+    });
+    request.on("error", reject);
+  });
+}
 
-// 0.0.0.0 lets Render forward requests to this server.
-server.listen(port, "0.0.0.0", () => {
-  console.log(`Bike incident test server listening on port ${server.address().port}`);
-});
+export function createIncidentServer({ apiKey, store, deviceId = "bike-001" }) {
+  const server = createServer(async (request, response) => {
+    try {
+      const path = new URL(request.url, "http://localhost").pathname;
+      if (request.method === "GET" && path === "/health") {
+        send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 2, incidentApiReady: Boolean(apiKey) });
+        return;
+      }
+      if (!apiKey) throw new ApiError(503, "Set DEVICE_API_KEY on the server first");
+      const provided = Buffer.from(request.headers["x-device-key"] || "");
+      const expected = Buffer.from(apiKey);
+      if (provided.length !== expected.length || !timingSafeEqual(provided, expected))
+        throw new ApiError(401, "Unauthorized device");
+
+      let result;
+      if (request.method === "POST" && path === "/incidents") {
+        result = store.create(await readJson(request), deviceId);
+      } else {
+        const match = path.match(/^\/incidents\/([^/]+)(\/cancel)?$/);
+        if (!match || !validId(match[1])) throw new ApiError(404, "Endpoint not found");
+        if (request.method === "POST" && match[2]) {
+          await readJson(request);
+          result = store.cancel(match[1], deviceId);
+        }
+        else if (request.method === "GET" && !match[2]) result = { code: 200, record: store.get(match[1], deviceId) };
+        else throw new ApiError(405, "Method not allowed");
+      }
+      send(response, result.code, result.record);
+      if (request.method === "POST")
+        console.log(`Incident ${result.record.incidentId}: ${result.record.status} (${result.code})`);
+    } catch (error) {
+      if (!(error instanceof ApiError)) console.error("Incident request failed:", error.message);
+      send(response, error instanceof ApiError ? error.status : 500,
+        { error: error instanceof ApiError ? error.message : "Could not save incident" });
+    }
+  });
+  server.requestTimeout = 10000;
+  server.headersTimeout = 10000;
+  return server;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const port = Number(process.env.PORT || 3000);
+  const store = new IncidentStore(process.env.DATA_FILE || "data/incidents.json");
+  const apiKey = process.env.DEVICE_API_KEY || "";
+  if (!apiKey) console.warn("Set DEVICE_API_KEY to enable incident reporting and cancellation.");
+  const server = createIncidentServer({ apiKey, store });
+  server.listen(port, "0.0.0.0", () => {
+    console.log(`Bike incident server listening on port ${server.address().port}`);
+  });
+}
