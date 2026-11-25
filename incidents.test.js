@@ -9,7 +9,7 @@ import { createIncidentServer } from "./server.js";
 const device = "bike-001";
 const id = "1234567890abcdef00000001";
 const payload = (overrides = {}) => ({
-  incidentId: id, deviceId: device, kind: "suspected_fall", warningRemainingMs: 15000,
+  incidentId: id, deviceId: device, kind: "suspected_fall",
   cancelRequested: false, peakDeviationG: 1.234, tiltDegrees: 70, ...overrides,
 });
 function fixture(t) {
@@ -30,6 +30,7 @@ test("retry uses the same record and original deadline; disk reload preserves it
   const retry = f.store.create(payload(), device);
   assert.equal(retry.code, 200);
   assert.equal(retry.record.deadlineMs, original.record.deadlineMs);
+  assert.equal(f.store.describe(retry.record).remainingMs, 5000);
   assert.equal(f.store.records.size, 1);
   const reloaded = new IncidentStore(f.file, () => 110001);
   assert.equal(reloaded.get(id, device).deadlineMs, 115000);
@@ -57,21 +58,32 @@ test("exact deadline is too late, including a retried create carrying cancellati
   assert.equal(f.store.get(id, device).deadlineMs, 115000);
 });
 
-test("offline late reports get no new window; previously unreported cancellation is retained", (t) => {
+test("server starts 15s on first receipt, ignoring client timing; prior cancellation is retained", (t) => {
   const f = fixture(t);
-  const expired = f.store.create(payload({ warningRemainingMs: 0 }), device);
-  assert.equal(expired.record.status, "expired");
-  assert.equal(expired.record.deadlineMs, 100000);
+  const created = f.store.create(payload({ warningRemainingMs: 0 }), device);
+  assert.equal(created.record.status, "pending");
+  assert.equal(created.record.deadlineMs, 115000);
+  assert.equal(f.store.describe(created.record).remainingMs, 15000);
+  f.setTime(110000);
+  const retry = f.store.create(payload({ warningRemainingMs: 60000 }), device);
+  assert.equal(retry.record.deadlineMs, 115000);
+  assert.equal(f.store.describe(retry.record).remainingMs, 5000);
   const cancelled = f.store.create(payload({ incidentId: "1234567890abcdef00000002",
     warningRemainingMs: 0, cancelRequested: true, kind: "manual_test" }), device);
   assert.equal(cancelled.record.status, "cancelled");
+  assert.equal(f.store.describe(cancelled.record).remainingMs, 0);
   assert.equal(cancelled.record.notificationStatus, "not_implemented");
+  f.setTime(115000);
+  const lateReply = f.store.describe(created.record);
+  assert.equal(lateReply.status, "expired");
+  assert.equal(lateReply.remainingMs, 0);
+  assert.equal(lateReply.serverTimeMs, 115000);
+  assert.equal(f.store.create(payload(), device).record.status, "expired");
 });
 
 test("invalid fields and conflicting IDs are rejected without changing an existing incident", (t) => {
   const f = fixture(t);
-  for (const change of [{ deviceId: "another-bike" }, { incidentId: "bad" }, { warningRemainingMs: 15001 },
-      { warningRemainingMs: -1 }, { warningRemainingMs: 1.5 }, { cancelRequested: "true" },
+  for (const change of [{ deviceId: "another-bike" }, { incidentId: "bad" }, { cancelRequested: "true" },
       { tiltDegrees: 181 }, { peakDeviationG: Infinity }, { kind: "something-else" }])
     assert.throws(() => f.store.create(payload(change), device), { status: 400 });
   const original = f.store.create(payload(), device).record;
@@ -101,26 +113,40 @@ test("HTTP create, authenticated read, cancellation, validation and deadline res
   const headers = { "Content-Type": "application/json", "X-Device-Key": "local-test-key" };
   const post = (path, body, supplied = headers) => fetch(base + path, { method: "POST", headers: supplied, body: JSON.stringify(body) });
   const health = await (await fetch(base + "/health")).json();
-  assert.equal(health.apiVersion, 2);
+  assert.equal(health.apiVersion, 3);
   assert.equal(health.incidentApiReady, true);
+  assert.equal(health.timerMode, "server");
+  assert.equal(health.cancellationWindowMs, 15000);
   assert.equal((await post("/incidents", payload(), {})).status, 401);
   const created = await post("/incidents", payload());
   assert.equal(created.status, 201);
   assert.equal(created.headers.get("X-Incident-Id"), id);
   assert.equal(created.headers.get("X-Incident-Status"), "pending");
+  assert.equal(created.headers.get("X-Cancellation-Remaining-Ms"), "15000");
   assert.equal((await created.json()).deadlineMs, 115000);
   assert.equal((await post("/incidents", payload({ deviceId: "wrong" }))).status, 400);
   assert.equal((await fetch(base + "/incidents", { method: "POST", headers, body: "{" })).status, 400);
   assert.equal((await post("/incidents", payload(), { "X-Device-Key": "local-test-key" })).status, 415);
   assert.equal((await post("/incidents", { text: "x".repeat(5000) })).status, 413);
   f.setTime(110000);
+  const retry = await post("/incidents", payload());
+  assert.equal(retry.status, 200);
+  assert.equal(retry.headers.get("X-Cancellation-Remaining-Ms"), "5000");
+  assert.equal((await retry.json()).deadlineMs, 115000);
   assert.equal((await post(`/incidents/${id}/cancel`, {})).status, 200);
   const read = await fetch(base + `/incidents/${id}`, { headers });
+  assert.equal(read.headers.get("X-Cancellation-Remaining-Ms"), "0");
   assert.equal((await read.json()).status, "cancelled");
   const second = "1234567890abcdef00000002";
   await post("/incidents", payload({ incidentId: second, warningRemainingMs: 1000 }));
-  f.setTime(111000);
-  assert.equal((await post(`/incidents/${second}/cancel`, {})).status, 409);
+  f.setTime(125000);
+  const tooLate = await post(`/incidents/${second}/cancel`, {});
+  assert.equal(tooLate.status, 409);
+  assert.equal(tooLate.headers.get("X-Cancellation-Remaining-Ms"), "0");
+  assert.equal(tooLate.headers.get("X-Incident-Status"), "expired");
+  const expired = await tooLate.json();
+  assert.equal(expired.deadlineMs, 125000);
+  assert.equal(expired.remainingMs, 0);
   assert.equal((await post("/incidents/ffffffffffffffffffffffff/cancel", {})).status, 404);
 });
 

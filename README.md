@@ -13,9 +13,9 @@ the dashboard and persistent setup calibration are still pending.
 3. Keep Build Command `npm install`, Start Command `npm start`, and Health Check
    Path `/health`. Save the environment change and deploy the updated code.
 4. Open `https://alertsystemserver.onrender.com/health`. It should include
-   `"apiVersion":2` and `"incidentApiReady":true`.
-5. Upload firmware v2.5, arm normally, wait for READY, and send `t`. Briefly press
-   the button after two or three seconds. It should stop the buzzer immediately;
+   `"apiVersion":3` and `"incidentApiReady":true`.
+5. Upload firmware v2.6, arm normally, wait for READY, and send `t`. Briefly press
+   the button while the server window is active. It should stop the buzzer immediately;
    Serial Monitor then reports the server's cancellation outcome.
 
 `t` creates a labelled `manual_test` record. A qualifying automatic detection
@@ -46,7 +46,6 @@ Creation sends these fields:
   "incidentId": "1234567890abcdef00000001",
   "deviceId": "bike-001",
   "kind": "manual_test",
-  "warningRemainingMs": 15000,
   "cancelRequested": false,
   "peakDeviationG": 0,
   "tiltDegrees": 0
@@ -55,18 +54,32 @@ Creation sends these fields:
 
 The ID is generated once by the TTGO from a random boot ID and event counter;
 retries and cancellation keep using it. Server replies include the same ID,
-status, receive time, cancellation deadline, cancellation time and metrics.
-`X-Incident-Id` and `X-Incident-Status` response headers let the firmware confirm
-that an HTTP success actually acknowledges the expected incident. Deadlines are
+status, receive time, cancellation deadline, cancellation time, metrics, current
+server time (`serverTimeMs`) and time left (`remainingMs`).
+`X-Incident-Id`, `X-Incident-Status` and `X-Cancellation-Remaining-Ms` response
+headers let the firmware validate the incident acknowledgement and follow its
+countdown without parsing JSON. Closed records report zero remaining time. Deadlines are
 Unix milliseconds on the server clock.
 
 ## Timing and failure behavior
 
-The TTGO includes the time remaining in its original local warning after making
-the TLS connection. The server grants at most 15 seconds. Retries of an existing
-ID keep the first deadline; they cannot extend it. An old report first uploaded
-after local expiry gets zero remaining time. The last network transit can still
-cause a small difference between the local and server deadlines.
+The server starts a **15-second cancellation window on first receipt**. It owns
+the deadline; the client cannot select or extend it. Any legacy
+`warningRemainingMs` request field is ignored. Retries of an existing ID retain
+the first deadline. Replies calculate current status and time left immediately
+before sending, so a delayed retry can report an already expired incident.
+
+The TTGO starts buzzing immediately, then follows the server's returned time left.
+It subtracts time spent processing/queuing the reply, but response transit time is
+not measured; the local countdown is approximate. The server is authoritative
+about whether a cancellation arrives in time.
+
+Before the first valid acknowledgement, the TTGO shows "waiting for server" and
+keeps buzzing until a button press or a server reply. There is no independent
+15-second timer during an outage. The button stops the buzzer immediately and
+queues cancellation; it never waits for the reply. Once the server deadline is
+known, its local countdown continues even if Wi-Fi disconnects. Late replies for
+cancelled or different local warnings cannot turn the buzzer back on.
 
 Cancellation arriving at or after the server deadline is too late. A repeated
 cancellation of an already cancelled record is accepted. Cancellation made before

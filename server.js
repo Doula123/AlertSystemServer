@@ -1,13 +1,14 @@
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { ApiError, IncidentStore, validId } from "./incidents.js";
+import { ApiError, IncidentStore, validId, CANCELLATION_WINDOW_MS } from "./incidents.js";
 
 function send(response, code, body) {
   const json = JSON.stringify(body);
   if (body.incidentId) {
     response.setHeader("X-Incident-Id", body.incidentId);
     response.setHeader("X-Incident-Status", body.status);
+    response.setHeader("X-Cancellation-Remaining-Ms", String(body.remainingMs));
   }
   response.writeHead(code, {
     "Content-Type": "application/json", "Cache-Control": "no-store",
@@ -39,7 +40,8 @@ export function createIncidentServer({ apiKey, store, deviceId = "bike-001" }) {
     try {
       const path = new URL(request.url, "http://localhost").pathname;
       if (request.method === "GET" && path === "/health") {
-        send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 2, incidentApiReady: Boolean(apiKey) });
+        send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 3,
+          incidentApiReady: Boolean(apiKey), timerMode: "server", cancellationWindowMs: CANCELLATION_WINDOW_MS });
         return;
       }
       if (!apiKey) throw new ApiError(503, "Set DEVICE_API_KEY on the server first");
@@ -61,7 +63,7 @@ export function createIncidentServer({ apiKey, store, deviceId = "bike-001" }) {
         else if (request.method === "GET" && !match[2]) result = { code: 200, record: store.get(match[1], deviceId) };
         else throw new ApiError(405, "Method not allowed");
       }
-      send(response, result.code, result.record);
+      send(response, result.code, store.describe(result.record));
       if (request.method === "POST")
         console.log(`Incident ${result.record.incidentId}: ${result.record.status} (${result.code})`);
     } catch (error) {

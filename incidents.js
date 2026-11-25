@@ -5,6 +5,7 @@ export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 export const validId = (id) => typeof id === "string" && /^[a-f0-9]{24}$/.test(id);
+export const CANCELLATION_WINDOW_MS = 15000;
 
 // A JSON file suits this single-process prototype. Render Free files are
 // temporary; a persistent disk/database is still needed for the final system.
@@ -34,6 +35,13 @@ export class IncidentStore {
       ? { ...record, status: "expired" } : record;
   }
 
+  describe(record) {
+    const serverTimeMs = this.now();
+    const current = this.current(record, serverTimeMs);
+    return { ...current, serverTimeMs,
+      remainingMs: current.status === "pending" ? Math.max(0, current.deadlineMs - serverTimeMs) : 0 };
+  }
+
   get(id, deviceId, now = this.now()) {
     const record = this.records.get(id);
     if (!record || record.deviceId !== deviceId) throw new ApiError(404, "Incident not found");
@@ -43,8 +51,7 @@ export class IncidentStore {
   create(body, deviceId) {
     if (!body || !validId(body.incidentId) || body.deviceId !== deviceId ||
         !["suspected_fall", "manual_test"].includes(body.kind) ||
-        !Number.isInteger(body.warningRemainingMs) || body.warningRemainingMs < 0 ||
-        body.warningRemainingMs > 15000 || typeof body.cancelRequested !== "boolean" ||
+        typeof body.cancelRequested !== "boolean" ||
         !Number.isFinite(body.peakDeviationG) || body.peakDeviationG < 0 || body.peakDeviationG > 30 ||
         !Number.isFinite(body.tiltDegrees) || body.tiltDegrees < 0 || body.tiltDegrees > 180)
       throw new ApiError(400, "Invalid incident fields");
@@ -62,8 +69,8 @@ export class IncidentStore {
     const record = {
       incidentId: body.incidentId, deviceId, kind: body.kind,
       peakDeviationG: body.peakDeviationG, tiltDegrees: body.tiltDegrees,
-      receivedAtMs: now, deadlineMs: now + body.warningRemainingMs,
-      status: body.cancelRequested ? "cancelled" : body.warningRemainingMs > 0 ? "pending" : "expired",
+      receivedAtMs: now, deadlineMs: now + CANCELLATION_WINDOW_MS,
+      status: body.cancelRequested ? "cancelled" : "pending",
       cancelledAtMs: body.cancelRequested ? now : null,
       notificationStatus: "not_implemented",
     };
