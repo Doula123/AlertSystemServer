@@ -1,8 +1,9 @@
-# Bike incident server: reporting and cancellation
+# Bike incident server: reporting, cancellation and email
 
 The TTGO reports a warning to Render, and a button press requests cancellation
-of that same incident. This milestone implements checklist items 1 and 2. Email,
-the dashboard and persistent setup calibration are still pending.
+of that same incident. After its 15-second cancellation deadline, the server can
+request an alert through EmailJS using your connected Gmail account. The web
+dashboard and persistent setup calibration are still pending.
 
 ## Set up the existing Render service
 
@@ -13,13 +14,79 @@ the dashboard and persistent setup calibration are still pending.
 3. Keep Build Command `npm install`, Start Command `npm start`, and Health Check
    Path `/health`. Save the environment change and deploy the updated code.
 4. Open `https://alertsystemserver.onrender.com/health`. It should include
-   `"apiVersion":3` and `"incidentApiReady":true`.
-5. Upload firmware v2.6, arm normally, wait for READY, and send `t`. Briefly press
+   `"apiVersion":4` and `"incidentApiReady":true`.
+5. Upload firmware v2.8, arm normally, wait for READY, and send `t`. Briefly press
    the button while the server window is active. It should stop the buzzer immediately;
    Serial Monitor then reports the server's cancellation outcome.
 
 `t` creates a labelled `manual_test` record. A qualifying automatic detection
-creates `suspected_fall`. Neither sends email in this version.
+creates `suspected_fall`. Either can send an email after expiry if email is configured.
+The manual-test email is clearly labelled TEST.
+
+## EmailJS setup (no purchased domain)
+
+1. Create a free EmailJS account and connect Gmail under **Email Services**.
+   Confirm that its service test email arrives. This verifies the provider connection,
+   not yet the complete TTGO-to-server alert workflow.
+2. Under **Email Templates**, create and save one alert template:
+   - Subject: `[Bike project] {{alert_title}}`
+   - Message body: `{{message}}` (plain text, or place it in a paragraph in the editor).
+   - To Email: your own email address for initial tests; later your chosen contact.
+   - From Name: `Bike Incident Detector`; From Email: **Use Default Email Address**.
+   - Leave Reply-To, CC and BCC empty; no auto-reply template is needed.
+3. In EmailJS **Account > Security**, allow API requests for non-browser applications.
+   This allows the Render server to make the HTTPS request. If you enable private-key
+   authentication, also supply its private key using the setting below.
+4. In Render **AlertSystemServer > Environment**, add:
+   - `EMAILJS_SERVICE_ID`: from Email Services.
+   - `EMAILJS_TEMPLATE_ID`: from the saved template's settings.
+   - `EMAILJS_PUBLIC_KEY`: from EmailJS Account.
+   - `EMAILJS_PRIVATE_KEY`: only if private-key authentication is enabled in EmailJS.
+   Keep these settings on the server; don't put them in the TTGO or GitHub.
+   Keep the existing `DEVICE_API_KEY` unchanged. Save and redeploy.
+5. `/health` should show `"emailConfigured":true`. This means settings are present;
+   a successful incident email is still needed to verify they work.
+
+The recipient is currently fixed in the EmailJS template, not taken from a request
+sent by the TTGO. Changing it through the project webpage is a later feature.
+For local testing, use the same environment setting names in the ignored `.env`.
+No email settings means new records have `notificationStatus: "disabled"`.
+Old disabled/legacy test records are never sent retroactively when email is enabled.
+
+### Test the complete alert path
+
+1. Open `/health` to wake Render and confirm API 4 and email configuration. Upload
+   firmware v2.8, connect Wi-Fi, arm the device and wait for READY.
+2. Send `t`, then press the button while the server countdown is active. Expect
+   cancellation accepted and no alert email for that incident ID.
+3. After READY returns, send `t` and do not cancel. The server should log
+   `EMAIL <id>: SENDING` after its deadline, followed by `ACCEPTED (HTTP 200)`.
+   Check your inbox/spam folder for a TEST email with the same incident ID.
+4. `accepted` means EmailJS acknowledged the send, not proof of inbox delivery.
+   A local buzzer timeout alone is not proof that the server sent an email.
+5. In a local test configuration, use an invalid EmailJS key to verify a failed
+   request is reported without claiming success. Restore valid settings afterward.
+
+The server checks due emails every second, so the request normally begins within
+about one second after the 15-second deadline, while the process is running.
+Email arrival can take longer. No webpage needs to remain open for this timer.
+The current firmware does not yet poll the final email result; inspect Render logs,
+EmailJS history, the inbox, or authenticated `GET /incidents/ID`.
+
+## How the email code works
+
+`email.js` has two parts: `createEmailSender()` builds the message and makes one
+HTTPS request using Node's built-in `fetch`; `EmailNotifier.tick()` finds an expired,
+uncancelled incident and records the send attempt before making that request.
+`server.js` calls it once per second. No extra npm package is needed.
+
+Notification states are `waiting`, `sending`, `accepted`, `failed`, `unknown`,
+`cancelled` and `disabled`. An explicit provider rejection is `failed`; a network
+timeout or interrupted send is `unknown`, because the email may already have been
+sent. This prototype does not automatically retry email attempts: inspect EmailJS
+history before deciding whether another test is needed. Retried TTGO reports never
+restart the deadline or resend an already attempted email while its record exists.
+Requests are spaced at least one second apart to respect EmailJS's API limit.
 
 ## Run and test locally
 
@@ -27,8 +94,10 @@ Use Node 22. Run `npm start` in this folder; it loads `.env` if present.
 Run `npm test` for storage, deadline, retry, authentication and real HTTP tests.
 The server uses Node's built-in libraries; no external packages are required.
 
-The files have three jobs: `server.js` handles HTTP, `incidents.js` stores and
-updates records, and `incidents.test.js` checks the behavior.
+`server.js` handles HTTP and starts the email timer; `incidents.js` stores records
+and applies cancellation deadlines; `email.js` handles notification attempts.
+The two test files check these behaviors with a fake email provider, so `npm test`
+does not send real emails or use account credentials.
 
 ## Requests and replies
 
@@ -60,6 +129,8 @@ server time (`serverTimeMs`) and time left (`remainingMs`).
 headers let the firmware validate the incident acknowledgement and follow its
 countdown without parsing JSON. Closed records report zero remaining time. Deadlines are
 Unix milliseconds on the server clock.
+`notificationStatus` and the `X-Notification-Status` header expose the email result
+for the same incident. API 4 preserves the existing incident status/timer headers.
 
 ## Timing and failure behavior
 
@@ -101,15 +172,18 @@ not reported as a successful save. The small prototype is limited to 1000 record
 and one server process.
 
 **Render Free storage is temporary.** Its file can disappear on restart or
-redeployment. Durable storage and reliable email delivery remain to be added
-before the complete alert workflow is finished. No paid service is provisioned
-by this code. Free services can also sleep; open `/health` before the first
-physical test to wake the service.
-
-An uncancelled record is reported as `expired` when inspected after its deadline;
-there is no notification timer or email sender yet. Every record explicitly says
-`"notificationStatus":"not_implemented"`.
+redeployment. Losing records also loses pending alerts and duplicate suppression.
+Durable storage remains pending. No paid service is provisioned by this code.
+Free services can sleep; the email timer cannot run while the process is stopped
+or asleep. Open `/health` before the first physical test to wake the service.
+This is a single-process demonstration, not an always-available emergency service.
+If a waiting record survives a restart, it can be sent late; the message includes
+the original receipt time and deadline. A send interrupted by restart is marked
+unknown and is not automatically repeated.
 
 References: [Render web services](https://render.com/docs/web-services),
 [Render filesystem persistence](https://render.com/docs/disks),
-[free service behavior](https://render.com/docs/free).
+[free service behavior](https://render.com/docs/free),
+[EmailJS send API](https://www.emailjs.com/docs/rest-api/send/),
+[EmailJS server access](https://github.com/emailjs-com/emailjs-nodejs),
+[EmailJS templates](https://www.emailjs.com/docs/tutorial/creating-email-template/).

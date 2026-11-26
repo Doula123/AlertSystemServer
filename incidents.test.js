@@ -72,7 +72,7 @@ test("server starts 15s on first receipt, ignoring client timing; prior cancella
     warningRemainingMs: 0, cancelRequested: true, kind: "manual_test" }), device);
   assert.equal(cancelled.record.status, "cancelled");
   assert.equal(f.store.describe(cancelled.record).remainingMs, 0);
-  assert.equal(cancelled.record.notificationStatus, "not_implemented");
+  assert.equal(cancelled.record.notificationStatus, "cancelled");
   f.setTime(115000);
   const lateReply = f.store.describe(created.record);
   assert.equal(lateReply.status, "expired");
@@ -113,7 +113,8 @@ test("HTTP create, authenticated read, cancellation, validation and deadline res
   const headers = { "Content-Type": "application/json", "X-Device-Key": "local-test-key" };
   const post = (path, body, supplied = headers) => fetch(base + path, { method: "POST", headers: supplied, body: JSON.stringify(body) });
   const health = await (await fetch(base + "/health")).json();
-  assert.equal(health.apiVersion, 3);
+  assert.equal(health.apiVersion, 4);
+  assert.equal(health.emailConfigured, false);
   assert.equal(health.incidentApiReady, true);
   assert.equal(health.timerMode, "server");
   assert.equal(health.cancellationWindowMs, 15000);

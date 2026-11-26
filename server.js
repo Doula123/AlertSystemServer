@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { ApiError, IncidentStore, validId, CANCELLATION_WINDOW_MS } from "./incidents.js";
+import { createEmailSender, EmailNotifier } from "./email.js";
 
 function send(response, code, body) {
   const json = JSON.stringify(body);
@@ -9,6 +10,7 @@ function send(response, code, body) {
     response.setHeader("X-Incident-Id", body.incidentId);
     response.setHeader("X-Incident-Status", body.status);
     response.setHeader("X-Cancellation-Remaining-Ms", String(body.remainingMs));
+    response.setHeader("X-Notification-Status", body.notificationStatus);
   }
   response.writeHead(code, {
     "Content-Type": "application/json", "Cache-Control": "no-store",
@@ -35,13 +37,16 @@ function readJson(request) {
   });
 }
 
-export function createIncidentServer({ apiKey, store, deviceId = "bike-001" }) {
+export function createIncidentServer({ apiKey, store, deviceId = "bike-001", sendEmail = null }) {
+  store.emailEnabled = Boolean(sendEmail);
+  const notifier = new EmailNotifier(store, sendEmail);
   const server = createServer(async (request, response) => {
     try {
       const path = new URL(request.url, "http://localhost").pathname;
       if (request.method === "GET" && path === "/health") {
-        send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 3,
-          incidentApiReady: Boolean(apiKey), timerMode: "server", cancellationWindowMs: CANCELLATION_WINDOW_MS });
+        send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 4,
+          incidentApiReady: Boolean(apiKey), timerMode: "server", cancellationWindowMs: CANCELLATION_WINDOW_MS,
+          emailConfigured: Boolean(sendEmail), notificationProvider: "emailjs" });
         return;
       }
       if (!apiKey) throw new ApiError(503, "Set DEVICE_API_KEY on the server first");
@@ -74,6 +79,12 @@ export function createIncidentServer({ apiKey, store, deviceId = "bike-001" }) {
   });
   server.requestTimeout = 10000;
   server.headersTimeout = 10000;
+  let emailTimer;
+  server.once("listening", () => {
+    emailTimer = setInterval(() => { void notifier.tick(); }, 1000);
+    emailTimer.unref();
+  });
+  server.once("close", () => clearInterval(emailTimer));
   return server;
 }
 
@@ -81,8 +92,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const port = Number(process.env.PORT || 3000);
   const store = new IncidentStore(process.env.DATA_FILE || "data/incidents.json");
   const apiKey = process.env.DEVICE_API_KEY || "";
+  const sendEmail = createEmailSender();
   if (!apiKey) console.warn("Set DEVICE_API_KEY to enable incident reporting and cancellation.");
-  const server = createIncidentServer({ apiKey, store });
+  console.log(sendEmail ? "EmailJS configured; new uncancelled incidents can request email." :
+    "Email disabled: set the three EMAILJS environment settings to enable new incident emails.");
+  const server = createIncidentServer({ apiKey, store, sendEmail });
   server.listen(port, "0.0.0.0", () => {
     console.log(`Bike incident server listening on port ${server.address().port}`);
   });

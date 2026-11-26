@@ -10,9 +10,10 @@ export const CANCELLATION_WINDOW_MS = 15000;
 // A JSON file suits this single-process prototype. Render Free files are
 // temporary; a persistent disk/database is still needed for the final system.
 export class IncidentStore {
-  constructor(file, now = Date.now) {
+  constructor(file, now = Date.now, emailEnabled = false) {
     this.file = file;
     this.now = now;
+    this.emailEnabled = emailEnabled;
     const records = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
     if (!Array.isArray(records) || records.some((r) => !r || !validId(r.incidentId) ||
         !["pending", "cancelled", "expired"].includes(r.status) ||
@@ -72,7 +73,8 @@ export class IncidentStore {
       receivedAtMs: now, deadlineMs: now + CANCELLATION_WINDOW_MS,
       status: body.cancelRequested ? "cancelled" : "pending",
       cancelledAtMs: body.cancelRequested ? now : null,
-      notificationStatus: "not_implemented",
+      notificationStatus: body.cancelRequested ? "cancelled" :
+        (this.emailEnabled ? "waiting" : "disabled"),
     };
     return { code: 201, record: this.save(record) };
   }
@@ -82,6 +84,7 @@ export class IncidentStore {
     const record = this.get(id, deviceId, now);
     if (record.status === "cancelled") return { code: 200, record };
     if (record.status === "expired") return { code: 409, record: this.save(record) };
-    return { code: 200, record: this.save({ ...record, status: "cancelled", cancelledAtMs: now }) };
+    return { code: 200, record: this.save({ ...record, status: "cancelled", cancelledAtMs: now,
+      notificationStatus: "cancelled" }) };
   }
 }
