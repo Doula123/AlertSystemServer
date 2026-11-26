@@ -114,6 +114,7 @@ test("HTTP create, authenticated read, cancellation, validation and deadline res
   const post = (path, body, supplied = headers) => fetch(base + path, { method: "POST", headers: supplied, body: JSON.stringify(body) });
   const health = await (await fetch(base + "/health")).json();
   assert.equal(health.apiVersion, 4);
+  assert.equal(health.serverVersion, "0.4.1");
   assert.equal(health.emailConfigured, false);
   assert.equal(health.incidentApiReady, true);
   assert.equal(health.timerMode, "server");

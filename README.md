@@ -67,6 +67,14 @@ Old disabled/legacy test records are never sent retroactively when email is enab
 5. In a local test configuration, use an invalid EmailJS key to verify a failed
    request is reported without claiming success. Restore valid settings afterward.
 
+Server 0.4.1 also prints `EMAIL <id>: REASON: ...` on failure. This contains a short
+provider explanation with configured credentials and email addresses filtered out.
+It is saved as `notificationError` on the incident. `/health` includes `serverVersion`
+so you can confirm that the diagnostic update is deployed before another test.
+For HTTP 403, use this explanation to distinguish disabled non-browser access,
+missing private-key authentication, or other account restrictions. Changing account
+settings does not resend the failed incident; use a new manual test after the fix.
+
 The server checks due emails every second, so the request normally begins within
 about one second after the 15-second deadline, while the process is running.
 Email arrival can take longer. No webpage needs to remain open for this timer.
