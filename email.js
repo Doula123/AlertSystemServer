@@ -1,17 +1,5 @@
 // EmailJS sends using the Gmail account and recipient configured in its dashboard.
 // HTTPS works on Render Free; no SMTP library or extra package is needed.
-function safeProviderError(text, credentials) {
-  let reason = text;
-  for (const value of credentials.filter(Boolean).sort((a, b) => b.length - a.length)) {
-    reason = reason.split(value).join("[redacted]");
-    reason = reason.split(encodeURIComponent(value)).join("[redacted]");
-  }
-  return reason.replace(/<[^>]*>/g, " ")
-    .replace(/[\w.+%-]+@[\w.-]+\.[A-Za-z]{2,}/g, "[email redacted]")
-    .replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 240)
-    || "EmailJS returned no error detail.";
-}
-
 export function createEmailSender(env = process.env, request = fetch) {
   const service = env.EMAILJS_SERVICE_ID?.trim();
   const template = env.EMAILJS_TEMPLATE_ID?.trim();
@@ -50,16 +38,14 @@ export function createEmailSender(env = process.env, request = fetch) {
       const text = (await response.text()).trim();
       if (response.status === 200 && (text === "OK" || text === '"OK"'))
         return { notificationStatus: "accepted", notificationHttpStatus: 200 };
-      // Preserve the useful error explanation, filtering credentials and addresses first.
+      // Do not copy provider response bodies into logs; they may include account details.
       return {
         notificationStatus: response.status >= 400 && response.status < 500 ? "failed" : "unknown",
         notificationHttpStatus: response.status,
-        notificationError: safeProviderError(text, [service, template, publicKey, privateKey]),
       };
     } catch {
       // A lost reply cannot tell us whether the email was sent. Do not blindly resend it.
-      return { notificationStatus: "unknown", notificationHttpStatus: null,
-        notificationError: "No complete response from EmailJS (network error or timeout)." };
+      return { notificationStatus: "unknown", notificationHttpStatus: null };
     }
   };
 }
@@ -99,8 +85,6 @@ export class EmailNotifier {
         (result.notificationHttpStatus ? ` (HTTP ${result.notificationHttpStatus})` : "") +
         (result.notificationStatus === "accepted" ? " - provider accepted; check recipient inbox." :
           " - check EmailJS history/settings; no automatic resend."));
-      if (result.notificationError)
-        this.log(`EMAIL ${due.incidentId}: REASON: ${result.notificationError}`);
     } catch {
       // If saving failed after sending, the stored 'sending' claim prevents another attempt.
       this.log(`EMAIL ${due.incidentId}: processing/storage error; check incident status and EmailJS history.`);

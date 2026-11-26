@@ -44,7 +44,7 @@ export function createIncidentServer({ apiKey, store, deviceId = "bike-001", sen
     try {
       const path = new URL(request.url, "http://localhost").pathname;
       if (request.method === "GET" && path === "/health") {
-        send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 4, serverVersion: "0.4.1",
+        send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 4,
           incidentApiReady: Boolean(apiKey), timerMode: "server", cancellationWindowMs: CANCELLATION_WINDOW_MS,
           emailConfigured: Boolean(sendEmail), notificationProvider: "emailjs" });
         return;

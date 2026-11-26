@@ -147,8 +147,7 @@ test("EmailJS HTTPS payload, optional private key and response failures", async 
   assert.throws(() => createEmailSender({ EMAILJS_SERVICE_ID: "partial" }), /together/);
   for (const [status, expected] of [[400, "failed"], [429, "failed"], [503, "unknown"]]) {
     const result = await createEmailSender(env, async () => new Response("provider details", { status }))(record);
-    assert.deepEqual(result, { notificationStatus: expected, notificationHttpStatus: status,
-      notificationError: "provider details" });
+    assert.deepEqual(result, { notificationStatus: expected, notificationHttpStatus: status });
   }
   const timeout = await createEmailSender(env, async () => { throw new Error("timeout"); })(record);
   assert.equal(timeout.notificationStatus, "unknown");
@@ -157,42 +156,6 @@ test("EmailJS HTTPS payload, optional private key and response failures", async 
     assert.equal("accessToken" in JSON.parse(options.body), false);
     return new Response("OK");
   })(record);
-});
-
-test("403 explanation reaches logs and stored record without credentials or recipient address", async (t) => {
-  const f = fixture(t);
-  f.store.create(payload(), "bike-001");
-  f.setTime(120000);
-  const env = { EMAILJS_SERVICE_ID: "service-test", EMAILJS_TEMPLATE_ID: "template-test",
-    EMAILJS_PUBLIC_KEY: "public-secret", EMAILJS_PRIVATE_KEY: "private+secret" };
-  const explanation = "API calls in strict mode, but no private key was passed";
-  const send = createEmailSender(env, async () => new Response(
-    `${explanation}\npublic-secret private+secret private%2Bsecret person@example.com service-test template-test`,
-    { status: 403 }));
-  const logs = [];
-  await new EmailNotifier(f.store, send, (line) => logs.push(line)).tick();
-  const stored = new IncidentStore(f.file).get(id, "bike-001");
-  assert.equal(stored.notificationStatus, "failed");
-  assert.ok(stored.notificationError.startsWith(explanation));
-  const reasonLine = logs.find((line) => line.includes("REASON:"));
-  assert.ok(reasonLine.includes(explanation));
-  assert.equal(reasonLine.includes("\n"), false);
-  for (const value of [...Object.values(env), "private%2Bsecret", "person@example.com"]) {
-    assert.equal(JSON.stringify(stored).includes(value), false);
-    assert.equal(reasonLine.includes(value), false);
-  }
-});
-
-test("provider error text is bounded and strips markup and control characters", async (t) => {
-  const f = fixture(t);
-  const record = f.store.create(payload(), "bike-001").record;
-  const env = { EMAILJS_SERVICE_ID: "test-service", EMAILJS_TEMPLATE_ID: "test-template",
-    EMAILJS_PUBLIC_KEY: "test-public" };
-  const result = await createEmailSender(env, async () => new Response(
-    '<b>Forbidden</b>\r\n' + 'details '.repeat(100), { status: 403 }))(record);
-  assert.equal(result.notificationError.length, 240);
-  assert.ok(result.notificationError.startsWith("Forbidden details"));
-  assert.equal(/[<>\r\n]/.test(result.notificationError), false);
 });
 
 test("running HTTP server expires an incident and exposes email result without another POST", async (t) => {
