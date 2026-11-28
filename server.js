@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { ApiError, IncidentStore, validId, CANCELLATION_WINDOW_MS } from "./incidents.js";
 import { createEmailSender, EmailNotifier } from "./email.js";
+import { DeviceStatusStore, DEVICE_OFFLINE_AFTER_MS, DEVICE_STATUS_INTERVAL_MS } from "./devices.js";
 
 function send(response, code, body) {
   const json = JSON.stringify(body);
@@ -11,6 +12,11 @@ function send(response, code, body) {
     response.setHeader("X-Incident-Status", body.status);
     response.setHeader("X-Cancellation-Remaining-Ms", String(body.remainingMs));
     response.setHeader("X-Notification-Status", body.notificationStatus);
+    response.setHeader("X-Location-Status", body.location ? "included" : "unavailable");
+  }
+  if (body.lastReport) {
+    response.setHeader("X-Device-Boot-Id", body.lastReport.bootId);
+    response.setHeader("X-Device-Status-Sequence", String(body.lastReport.sequence));
   }
   response.writeHead(code, {
     "Content-Type": "application/json", "Cache-Control": "no-store",
@@ -37,16 +43,19 @@ function readJson(request) {
   });
 }
 
-export function createIncidentServer({ apiKey, store, deviceId = "bike-001", sendEmail = null }) {
+export function createIncidentServer({ apiKey, store, deviceId = "bike-001", sendEmail = null,
+  devices = new DeviceStatusStore() }) {
   store.emailEnabled = Boolean(sendEmail);
   const notifier = new EmailNotifier(store, sendEmail);
   const server = createServer(async (request, response) => {
     try {
       const path = new URL(request.url, "http://localhost").pathname;
       if (request.method === "GET" && path === "/health") {
-        send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 4,
+        send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 6,
           incidentApiReady: Boolean(apiKey), timerMode: "server", cancellationWindowMs: CANCELLATION_WINDOW_MS,
-          emailConfigured: Boolean(sendEmail), notificationProvider: "emailjs" });
+          emailConfigured: Boolean(sendEmail), notificationProvider: "emailjs", phoneLocationSupported: true,
+          deviceStatusSupported: true, deviceStatusIntervalMs: DEVICE_STATUS_INTERVAL_MS,
+          deviceOfflineAfterMs: DEVICE_OFFLINE_AFTER_MS });
         return;
       }
       if (!apiKey) throw new ApiError(503, "Set DEVICE_API_KEY on the server first");
@@ -55,9 +64,24 @@ export function createIncidentServer({ apiKey, store, deviceId = "bike-001", sen
       if (provided.length !== expected.length || !timingSafeEqual(provided, expected))
         throw new ApiError(401, "Unauthorized device");
 
+      if (path === `/devices/${deviceId}/status`) {
+        let accepted;
+        if (request.method === "POST") accepted = devices.update(await readJson(request), deviceId);
+        else if (request.method !== "GET") throw new ApiError(405, "Method not allowed");
+        send(response, 200, { ...devices.describe(deviceId), ...(accepted === undefined ? {} : { accepted }) });
+        return;
+      }
+
       let result;
       if (request.method === "POST" && path === "/incidents") {
-        result = store.create(await readJson(request), deviceId);
+        const body = await readJson(request);
+        // Status attached to an incident is optional for existing HTTPS clients.
+        // Validate first; a bad status must not produce a partially accepted incident.
+        const status = body?.deviceStatus == null ? null : devices.validate(body.deviceStatus, deviceId);
+        if (status && (!validId(body.incidentId) || status.bootId !== body.incidentId.slice(0, 16)))
+          throw new ApiError(400, "Device status boot ID does not match incident");
+        result = store.create(body, deviceId);
+        if (status) devices.update(status, deviceId); // Old status never blocks cancellation.
       } else {
         const match = path.match(/^\/incidents\/([^/]+)(\/cancel)?$/);
         if (!match || !validId(match[1])) throw new ApiError(404, "Endpoint not found");

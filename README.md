@@ -1,3 +1,35 @@
+# Device status update — API 6
+
+The existing incident/location/email endpoints remain supported. New `POST /devices/bike-001/status` and `GET /devices/bike-001/status` use the same `X-Device-Key` authentication; they are not public dashboard endpoints. Do not embed the device API key in browser code when adding the webpage.
+
+POST body (the bridge builds this automatically):
+
+```json
+{"deviceId":"bike-001","bootId":"1234567890abcdef","sequence":7,"uptimeMs":15000,"operatingState":"monitoring","phoneLocation":"available","calibrationReady":true,"buzzerOn":false,"pendingIncidents":0}
+```
+
+Operating states: `disarmed`, `calibrating`, `filling_history`, `monitoring`, `evaluating`, `warning`, `fault`. Phone states: `bluetooth_off`, `disconnected`, `waiting`, `available`, `stale`. The status describes the latest device observation, not phone GPS accuracy. It contains no live coordinates. Incident location remains a separate frozen snapshot.
+
+GET returns `deviceId`, `online`, `lastSeenAtMs`, `ageMs`, `serverTimeMs`, `offlineAfterMs: 60000`, and `lastReport` (null before the first report). `lastReport` contains the fields above. Keep it labelled last-known if offline. Online means a fresh device report arrived through the whole LoRa/bridge/Internet path within the last 60 seconds; it is not a guarantee of immediate reachability.
+
+The bike sends status every 15 seconds and after changes (minimum 2-second spacing). An active incident's ordinary retry includes the latest status as `deviceStatus` in `POST /incidents`, avoiding an additional heartbeat. Such a snapshot is optional for old HTTPS clients. A heartbeat cannot create an incident, reset a cancellation deadline or send email. `devices.js` contains validation, ordering and freshness logic; live state is in RAM, so a server restart starts unknown instead of falsely online.
+
+Increasing status sequences apply across all packets from a bike boot. Duplicate/older reports do not refresh last-seen or replace current state, and delayed reports from up to 32 retired boot IDs are ignored. This is limited prototype ordering, not durable anti-replay protection across server restarts. Old status attached to a valid cancellation never blocks cancellation. GET/POST return `X-Device-Boot-Id` and `X-Device-Status-Sequence` for the latest stored report; the bridge checks them before acknowledging a heartbeat. Status does not fetch final email outcome to the TTGO or implement webpage/OLED/calibration commands.
+
+Deploy API 6 first, then upload BIK3/v3.2 on both TTGOs. `/health` includes `deviceStatusSupported: true`, `deviceStatusIntervalMs: 15000`, and `deviceOfflineAfterMs: 60000`. Sources installed locally are not automatically deployed to Render. Run `npm test`; tests use fake email sending. Test actual hardware separately, including no-incidents-while-disarmed, online/offline recovery, warning cancellation and sampling gaps under BLE/LoRa activity.
+
+# Phone location update — API 5
+
+Incident reports now accept optional `location: { latitude, longitude, receivedAgeMs }`, or `null`/an omitted field when no location is available. Coordinates must be finite and in range; reception age is an integer from 0 to 60000 ms. The TTGO captures these fields once at warning creation. Retries must keep the same snapshot for the same incident ID; changed coordinates/age are rejected with 409 rather than moving an existing incident.
+
+Authenticated incident reads include the stored snapshot. `X-Location-Status` is `included` or `unavailable`. `/health` reports `apiVersion: 6` and `phoneLocationSupported: true`. The existing cancellation timer and email behaviour are unchanged. Old clients without location remain supported.
+
+The email includes the phone coordinates and a Google Maps link, or says location unavailable. `receivedAgeMs` describes how long before warning creation the BLE packet arrived, not when GPS measured the position. The email identifies the position as a phone-reported snapshot with unknown measurement time/accuracy. It is not live tracking. The existing EmailJS `{{message}}` template is sufficient.
+
+Deploy this server update before uploading the matching BIK3 bridge and v3.2 detector. Source changes alone do not update Render. No live email is sent by the test suite. Durable server storage, dashboard and recipient configuration remain pending.
+
+The documentation below describes the existing incident/email API; references to API 4 are from the previous milestone.
+
 # Bike incident server: reporting, cancellation and email
 
 The TTGO reports a warning to Render, and a button press requests cancellation
@@ -14,8 +46,8 @@ dashboard and persistent setup calibration are still pending.
 3. Keep Build Command `npm install`, Start Command `npm start`, and Health Check
    Path `/health`. Save the environment change and deploy the updated code.
 4. Open `https://alertsystemserver.onrender.com/health`. It should include
-   `"apiVersion":4` and `"incidentApiReady":true`.
-5. Upload firmware v2.8, arm normally, wait for READY, and send `t`. Briefly press
+   `"apiVersion":6` and `"incidentApiReady":true`.
+5. Upload firmware v3.2, arm normally, wait for READY, and send `t`. Briefly press
    the button while the server window is active. It should stop the buzzer immediately;
    Serial Monitor then reports the server's cancellation outcome.
 
@@ -55,8 +87,8 @@ Old disabled/legacy test records are never sent retroactively when email is enab
 
 ### Test the complete alert path
 
-1. Open `/health` to wake Render and confirm API 4 and email configuration. Upload
-   firmware v2.8, connect Wi-Fi, arm the device and wait for READY.
+1. Open `/health` to wake Render and confirm API 6 and email configuration. Upload
+   firmware v3.2, power the LoRa bridge with Wi-Fi, arm the device and wait for READY.
 2. Send `t`, then press the button while the server countdown is active. Expect
    cancellation accepted and no alert email for that incident ID.
 3. After READY returns, send `t` and do not cancel. The server should log

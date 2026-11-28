@@ -113,7 +113,8 @@ test("HTTP create, authenticated read, cancellation, validation and deadline res
   const headers = { "Content-Type": "application/json", "X-Device-Key": "local-test-key" };
   const post = (path, body, supplied = headers) => fetch(base + path, { method: "POST", headers: supplied, body: JSON.stringify(body) });
   const health = await (await fetch(base + "/health")).json();
-  assert.equal(health.apiVersion, 4);
+  assert.equal(health.apiVersion, 6);
+  assert.equal(health.phoneLocationSupported, true);
   assert.equal(health.emailConfigured, false);
   assert.equal(health.incidentApiReady, true);
   assert.equal(health.timerMode, "server");
@@ -123,6 +124,7 @@ test("HTTP create, authenticated read, cancellation, validation and deadline res
   assert.equal(created.status, 201);
   assert.equal(created.headers.get("X-Incident-Id"), id);
   assert.equal(created.headers.get("X-Incident-Status"), "pending");
+  assert.equal(created.headers.get("X-Location-Status"), "unavailable");
   assert.equal(created.headers.get("X-Cancellation-Remaining-Ms"), "15000");
   assert.equal((await created.json()).deadlineMs, 115000);
   assert.equal((await post("/incidents", payload({ deviceId: "wrong" }))).status, 400);
@@ -149,6 +151,54 @@ test("HTTP create, authenticated read, cancellation, validation and deadline res
   assert.equal(expired.deadlineMs, 125000);
   assert.equal(expired.remainingMs, 0);
   assert.equal((await post("/incidents/ffffffffffffffffffffffff/cancel", {})).status, 404);
+});
+
+test("phone location survives retries, cancellation and reload; changing a snapshot conflicts", (t) => {
+  const f = fixture(t);
+  const location = { latitude: 45.5, longitude: -73.5, receivedAgeMs: 250 };
+  const original = f.store.create(payload({ location }), device).record;
+  assert.deepEqual(original.location, location);
+  location.latitude = 10;
+  assert.equal(original.location.latitude, 45.5); // Store owns its copy.
+  f.setTime(110000);
+  assert.equal(f.store.create(payload({ location: original.location }), device).code, 200);
+  assert.throws(() => f.store.create(payload({ location }), device), { status: 409 });
+  assert.throws(() => f.store.create(payload(), device), { status: 409 });
+  const cancelled = f.store.create(payload({ location: original.location, cancelRequested: true }), device);
+  assert.equal(cancelled.record.status, "cancelled");
+  assert.equal(cancelled.record.deadlineMs, original.deadlineMs);
+  assert.deepEqual(new IncidentStore(f.file).get(id, device).location, original.location);
+});
+
+test("invalid phone positions are rejected; missing and zero coordinates have distinct meanings", (t) => {
+  const f = fixture(t);
+  const location = { latitude: 0, longitude: 0, receivedAgeMs: 0 };
+  for (const bad of [[], "position", {}, { ...location, latitude: 91 },
+      { ...location, longitude: -181 }, { ...location, latitude: NaN },
+      { ...location, longitude: "0" }, { ...location, receivedAgeMs: -1 },
+      { ...location, receivedAgeMs: 60001 }, { ...location, receivedAgeMs: 0.5 }])
+    assert.throws(() => f.store.create(payload({ location: bad }), device), { status: 400 });
+  assert.equal(f.store.records.size, 0);
+  assert.deepEqual(f.store.create(payload({ location }), device).record.location, location);
+  const absent = f.store.create(payload({ incidentId: "1234567890abcdef00000002", location: null }), device);
+  assert.equal(absent.record.location, null);
+});
+
+test("HTTP returns stored phone location and explicit acknowledgement", async (t) => {
+  const f = fixture(t);
+  const server = createIncidentServer({ apiKey: "location-test-key", store: f.store });
+  await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
+  t.after(() => { server.closeAllConnections(); return new Promise((resolve) => server.close(resolve)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const headers = { "Content-Type": "application/json", "X-Device-Key": "location-test-key" };
+  const location = { latitude: 45.5, longitude: -73.5, receivedAgeMs: 250 };
+  const response = await fetch(base + "/incidents", { method: "POST", headers,
+    body: JSON.stringify(payload({ location })) });
+  assert.equal(response.status, 201);
+  assert.equal(response.headers.get("X-Location-Status"), "included");
+  assert.deepEqual((await response.json()).location, location);
+  const read = await fetch(base + `/incidents/${id}`, { headers });
+  assert.deepEqual((await read.json()).location, location);
 });
 
 test("missing server key leaves health usable but refuses incident writes", async (t) => {

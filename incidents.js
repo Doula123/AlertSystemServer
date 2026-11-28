@@ -7,6 +7,22 @@ export class ApiError extends Error {
 export const validId = (id) => typeof id === "string" && /^[a-f0-9]{24}$/.test(id);
 export const CANCELLATION_WINDOW_MS = 15000;
 
+// Optional phone position captured when the TTGO starts its warning.
+// receivedAgeMs is the BLE packet's age then; the phone supplies no GPS fix age.
+function locationFrom(value) {
+  if (value === undefined || value === null) return null; // Existing devices remain supported.
+  if (typeof value !== "object" || Array.isArray(value) ||
+      !Number.isFinite(value.latitude) || value.latitude < -90 || value.latitude > 90 ||
+      !Number.isFinite(value.longitude) || value.longitude < -180 || value.longitude > 180 ||
+      !Number.isInteger(value.receivedAgeMs) || value.receivedAgeMs < 0 || value.receivedAgeMs > 60000)
+    throw new ApiError(400, "Invalid phone location");
+  return { latitude: value.latitude, longitude: value.longitude, receivedAgeMs: value.receivedAgeMs };
+}
+function sameLocation(a, b) {
+  return a === null && b === null || a !== null && b !== null &&
+    a.latitude === b.latitude && a.longitude === b.longitude && a.receivedAgeMs === b.receivedAgeMs;
+}
+
 // A JSON file suits this single-process prototype. Render Free files are
 // temporary; a persistent disk/database is still needed for the final system.
 export class IncidentStore {
@@ -56,10 +72,12 @@ export class IncidentStore {
         !Number.isFinite(body.peakDeviationG) || body.peakDeviationG < 0 || body.peakDeviationG > 30 ||
         !Number.isFinite(body.tiltDegrees) || body.tiltDegrees < 0 || body.tiltDegrees > 180)
       throw new ApiError(400, "Invalid incident fields");
+    const location = locationFrom(body.location);
     const existing = this.records.get(body.incidentId);
     if (existing) {
       if (existing.deviceId !== deviceId || existing.kind !== body.kind ||
-          existing.peakDeviationG !== body.peakDeviationG || existing.tiltDegrees !== body.tiltDegrees)
+          existing.peakDeviationG !== body.peakDeviationG || existing.tiltDegrees !== body.tiltDegrees ||
+          !sameLocation(existing.location ?? null, location))
         throw new ApiError(409, "Incident ID already used with different data");
       // Retrying the same ID never starts another cancellation period.
       return body.cancelRequested ? this.cancel(body.incidentId, deviceId)
@@ -70,6 +88,7 @@ export class IncidentStore {
     const record = {
       incidentId: body.incidentId, deviceId, kind: body.kind,
       peakDeviationG: body.peakDeviationG, tiltDegrees: body.tiltDegrees,
+      location,
       receivedAtMs: now, deadlineMs: now + CANCELLATION_WINDOW_MS,
       status: body.cancelRequested ? "cancelled" : "pending",
       cancelledAtMs: body.cancelRequested ? now : null,

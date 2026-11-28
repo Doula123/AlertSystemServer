@@ -11,6 +11,13 @@ export function createEmailSender(env = process.env, request = fetch) {
 
   return async (incident) => {
     const manual = incident.kind === "manual_test";
+    const location = incident.location;
+    const positionText = location ? [
+      `Last phone-reported location: ${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`,
+      `Map: https://maps.google.com/?q=${location.latitude.toFixed(6)},${location.longitude.toFixed(6)}`,
+      `The TTGO received this location packet ${(location.receivedAgeMs / 1000).toFixed(1)} seconds before its warning started.`,
+      "This is a phone location snapshot, not live tracking. The phone's GPS fix time and accuracy are unavailable.",
+    ].join("\n") : "Phone location unavailable when the warning started. The incident was still reported.";
     const body = {
       service_id: service, template_id: template, user_id: publicKey,
       ...(privateKey ? { accessToken: privateKey } : {}),
@@ -26,7 +33,8 @@ export function createEmailSender(env = process.env, request = fetch) {
           `Cancellation deadline (UTC): ${new Date(incident.deadlineMs).toISOString()}`,
           `Peak acceleration deviation from 1g: ${incident.peakDeviationG.toFixed(3)} g`,
           `Resting tilt from saved reference: ${incident.tiltDegrees.toFixed(1)} degrees`,
-          "This student prototype does not provide a GPS location or contact emergency services.",
+          positionText,
+          "This student prototype does not contact emergency services.",
         ].join("\n\n"),
       },
     };
