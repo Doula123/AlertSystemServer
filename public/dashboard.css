@@ -396,19 +396,8 @@ details dl div {
   font-family:ui-monospace,SFMono-Regular,monospace;
   overflow-wrap:anywhere;
 }
-.bottom-notes {
-  display:grid;
-  grid-template-columns:1fr 1fr;
-  gap:40px;
-  margin-top:25px;
-}
-.bottom-notes p {
-  font-size:12px;
-  color:var(--muted);
-}
-.bottom-notes strong {
-  font-weight:600;
-  color:#445c4e;
+#email-disabled {
+  margin-top:20px;
 }
 footer {
   display:flex;
@@ -471,10 +460,6 @@ footer {
   }
   .section-heading,.incident-outcome,.location-panel {
     padding:23px;
-  }
-  .bottom-notes {
-    grid-template-columns:1fr;
-    gap:2px;
   }
   .login-panel {
     margin:55px auto 65px;

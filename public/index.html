@@ -34,7 +34,7 @@
       </section>
 
       <section id="dashboard" hidden aria-label="Device dashboard">
-        <div class="page-heading"><div><div class="eyebrow">DEVICE OVERVIEW</div><h1>Your bike, at a glance.</h1><p class="subtitle">Device <span id="device-id">—</span></p></div><button id="refresh-button" class="button outline">Refresh <span aria-hidden="true">↻</span></button></div>
+        <div class="page-heading"><div><div class="eyebrow">DEVICE OVERVIEW</div><h1>Bike status</h1><p class="subtitle">Device <span id="device-id">—</span></p></div><button id="refresh-button" class="button outline">Refresh <span aria-hidden="true">↻</span></button></div>
         <div id="connection-banner" class="connection-banner" role="status"><span class="status-dot"></span><div><strong id="connection-label">Waiting for status</strong><p id="connection-detail">Loading the latest device report…</p></div><span id="refresh-note" class="refresh-note">Updating</span></div>
         <div id="fetch-error" class="notice" role="status" hidden></div>
 
@@ -65,7 +65,6 @@
           </div>
         </section>
 
-        <div class="bottom-notes"><p><strong>How status updates work</strong><br>The device reports regularly through the LoRa bridge. No update for 60 seconds marks it offline. The page refreshes every 5 seconds.</p><p><strong>A prototype for controlled testing</strong><br>Incident warnings indicate a possible fall, not a confirmed crash. The system does not contact emergency services.</p></div>
         <p id="email-disabled" class="notice" hidden>Email notifications are not configured on the server.</p>
       </section>
       <noscript><p class="notice">Enable JavaScript to sign in and view device updates.</p></noscript>
