@@ -14,10 +14,9 @@ export function createEmailSender(env = process.env, request = fetch) {
     const location = incident.location;
     const positionText = location ? [
       `Last phone-reported location: ${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`,
-      `Map: https://maps.google.com/?q=${location.latitude.toFixed(6)},${location.longitude.toFixed(6)}`,
-      `The TTGO received this location packet ${(location.receivedAgeMs / 1000).toFixed(1)} seconds before its warning started.`,
-      "This is a phone location snapshot, not live tracking. The phone's GPS fix time and accuracy are unavailable.",
-    ].join("\n") : "Phone location unavailable when the warning started. The incident was still reported.";
+      `View location: https://maps.google.com/?q=${location.latitude.toFixed(6)},${location.longitude.toFixed(6)}`,
+      "This is a location snapshot from the phone, not live tracking. It may not be the rider's current location.",
+    ].join("\n") : "Phone location unavailable when the warning started.";
     const body = {
       service_id: service, template_id: template, user_id: publicKey,
       ...(privateKey ? { accessToken: privateKey } : {}),
@@ -25,16 +24,13 @@ export function createEmailSender(env = process.env, request = fetch) {
         alert_title: manual ? "TEST alert - cancellation window ended" : "Possible bicycle incident",
         message: [
           manual ? "This is a manual test of the SOEN 422 bicycle incident prototype." :
-            "The bicycle incident prototype detected a possible fall. This is not a confirmed crash.",
-          "The server did not receive an accepted cancellation within its 15-second window.",
-          `Device: ${incident.deviceId}`,
-          `Incident: ${incident.incidentId}`,
-          `Recorded at (UTC): ${new Date(incident.receivedAtMs).toISOString()}`,
-          `Cancellation deadline (UTC): ${new Date(incident.deadlineMs).toISOString()}`,
-          `Peak acceleration deviation from 1g: ${incident.peakDeviationG.toFixed(3)} g`,
-          `Resting tilt from saved reference: ${incident.tiltDegrees.toFixed(1)} degrees`,
+            "Your bicycle device reported a possible fall.",
+          "The server did not receive a cancellation before its 15-second deadline.",
+          manual ? "This is a test message; no action is required." : "Please check on the rider.",
+          `Time recorded by the server (UTC): ${new Date(incident.receivedAtMs).toISOString()}`,
           positionText,
-          "This student prototype does not contact emergency services.",
+          "This prototype does not confirm a crash or contact emergency services.",
+          `Device: ${incident.deviceId}\nIncident reference: ${incident.incidentId}`,
         ].join("\n\n"),
       },
     };

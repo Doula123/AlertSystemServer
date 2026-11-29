@@ -140,15 +140,19 @@ test("EmailJS HTTPS payload, optional private key and response failures", async 
   assert.equal(sentBody.template_id, "test-template");
   assert.equal(sentBody.user_id, "test-public");
   assert.match(sentBody.template_params.alert_title, /TEST/);
+  assert.match(sentBody.template_params.message, /test message; no action is required/);
+  assert.doesNotMatch(sentBody.template_params.message, /Please check on the rider/);
   assert.match(sentBody.template_params.message, new RegExp(id));
   assert.match(sentBody.template_params.message, /Phone location unavailable/);
   assert.doesNotMatch(sentBody.template_params.message, /maps\.google/);
   await send({ ...record, kind: "suspected_fall" });
-  assert.match(sentBody.template_params.message, /not a confirmed crash/);
+  assert.equal(sentBody.template_params.alert_title, "Possible bicycle incident");
+  assert.match(sentBody.template_params.message, /Please check on the rider/);
+  assert.match(sentBody.template_params.message, /does not confirm a crash/);
   await send({ ...record, location: { latitude: 45.5, longitude: -73.5, receivedAgeMs: 250 } });
   assert.match(sentBody.template_params.message, /https:\/\/maps\.google\.com\/\?q=45\.500000,-73\.500000/);
-  assert.match(sentBody.template_params.message, /before its warning started/);
-  assert.match(sentBody.template_params.message, /GPS fix time and accuracy are unavailable/);
+  assert.match(sentBody.template_params.message, /location snapshot from the phone, not live tracking/);
+  assert.match(sentBody.template_params.message, /may not be the rider's current location/);
   assert.equal(createEmailSender({}), null);
   assert.throws(() => createEmailSender({ EMAILJS_SERVICE_ID: "partial" }), /together/);
   for (const [status, expected] of [[400, "failed"], [429, "failed"], [503, "unknown"]]) {
