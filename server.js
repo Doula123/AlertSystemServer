@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { ApiError, IncidentStore, validId, CANCELLATION_WINDOW_MS } from "./incidents.js";
 import { createEmailSender, EmailNotifier } from "./email.js";
 import { DeviceStatusStore, DEVICE_OFFLINE_AFTER_MS, DEVICE_STATUS_INTERVAL_MS } from "./devices.js";
+import { createDashboard } from "./dashboard.js";
 
 function send(response, code, body) {
   const json = JSON.stringify(body);
@@ -44,12 +45,15 @@ function readJson(request) {
 }
 
 export function createIncidentServer({ apiKey, store, deviceId = "bike-001", sendEmail = null,
-  devices = new DeviceStatusStore() }) {
+  devices = new DeviceStatusStore(), dashboardPassword = "", secureCookies = true, dashboardNow = Date.now }) {
   store.emailEnabled = Boolean(sendEmail);
   const notifier = new EmailNotifier(store, sendEmail);
+  const dashboard = createDashboard({ password: dashboardPassword, deviceId, store, devices,
+    readJson, send, secureCookies, now: dashboardNow });
   const server = createServer(async (request, response) => {
     try {
       const path = new URL(request.url, "http://localhost").pathname;
+      if (await dashboard(request, response, path)) return;
       if (request.method === "GET" && path === "/health") {
         send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 6,
           incidentApiReady: Boolean(apiKey), timerMode: "server", cancellationWindowMs: CANCELLATION_WINDOW_MS,
@@ -120,7 +124,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!apiKey) console.warn("Set DEVICE_API_KEY to enable incident reporting and cancellation.");
   console.log(sendEmail ? "EmailJS configured; new uncancelled incidents can request email." :
     "Email disabled: set the three EMAILJS environment settings to enable new incident emails.");
-  const server = createIncidentServer({ apiKey, store, sendEmail });
+  const dashboardPassword = process.env.DASHBOARD_PASSWORD || "";
+  if (dashboardPassword.length < 12) console.warn("Set DASHBOARD_PASSWORD (at least 12 characters) to enable dashboard sign-in.");
+  const server = createIncidentServer({ apiKey, store, sendEmail, dashboardPassword });
   server.listen(port, "0.0.0.0", () => {
     console.log(`Bike incident server listening on port ${server.address().port}`);
   });

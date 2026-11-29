@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Bike Incident Monitor</title>
+  <meta name="description" content="Private status dashboard for your bicycle incident detector.">
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="header">
+      <a class="brand" href="/" aria-label="Bike Incident Monitor home">
+        <svg class="brand-icon" viewBox="0 0 48 40" fill="none" aria-hidden="true"><circle cx="10" cy="28" r="8"/><circle cx="38" cy="28" r="8"/><path d="m10 28 10-17 10 17H10m10-17h11m-8-6h-7m14-3h5l3 26M18 7l12 21"/></svg>
+        <span>Bike incident<br><strong>monitor</strong></span>
+      </a>
+      <div class="header-actions"><span class="project-tag">SOEN 422 · Prototype</span><button id="sign-out" class="button subtle" hidden>Sign out</button></div>
+    </header>
+
+    <main>
+      <section id="login-panel" class="login-panel" aria-labelledby="login-title">
+        <div class="eyebrow">YOUR DEVICE, AT A GLANCE</div>
+        <h1 id="login-title">A clearer view<br>of your ride.</h1>
+        <p class="intro">Check your bicycle detector’s connection, operating state and latest incident.</p>
+        <form id="login-form" class="login-form">
+          <label for="password">Dashboard password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256">
+          <button id="login-button" class="button primary" type="submit">Open dashboard <span aria-hidden="true">→</span></button>
+          <p id="login-message" class="form-message" role="status"></p>
+        </form>
+        <p class="privacy-note">Private access to your device and incident location.</p>
+      </section>
+
+      <section id="dashboard" hidden aria-label="Device dashboard">
+        <div class="page-heading"><div><div class="eyebrow">DEVICE OVERVIEW</div><h1>Your bike, at a glance.</h1><p class="subtitle">Device <span id="device-id">—</span></p></div><button id="refresh-button" class="button outline">Refresh <span aria-hidden="true">↻</span></button></div>
+        <div id="connection-banner" class="connection-banner" role="status"><span class="status-dot"></span><div><strong id="connection-label">Waiting for status</strong><p id="connection-detail">Loading the latest device report…</p></div><span id="refresh-note" class="refresh-note">Updating</span></div>
+        <div id="fetch-error" class="notice" role="status" hidden></div>
+
+        <div class="status-grid">
+          <article class="status-card"><div class="card-label">OPERATING STATE</div><h2 id="operating-state">—</h2><p id="operating-detail">No device report yet.</p></article>
+          <article class="status-card"><div class="card-label">PHONE LOCATION</div><h2 id="phone-state">—</h2><p id="phone-detail">Waiting for the first report.</p></article>
+          <article class="status-card"><div class="card-label">LOCAL WARNING</div><h2 id="buzzer-state">—</h2><p id="calibration-state">Calibration status unknown.</p></article>
+        </div>
+
+        <section class="incident-panel" aria-labelledby="incident-heading">
+          <div class="section-heading"><div><div class="eyebrow">LATEST INCIDENT</div><h2 id="incident-heading">No incidents reported</h2></div><span id="incident-kind" class="badge" hidden></span></div>
+          <p id="incident-empty" class="empty-copy">When the server receives an incident, its warning status, email result and available location will appear here.</p>
+          <div id="incident-content" hidden>
+            <div class="incident-columns">
+              <div class="incident-outcome">
+                <span id="incident-status" class="outcome-label">—</span>
+                <p id="incident-detail" class="outcome-detail"></p>
+                <dl class="incident-facts"><div><dt>Email notification</dt><dd id="email-result">—</dd></div><div><dt>Recorded</dt><dd id="incident-time">—</dd></div></dl>
+                <p id="email-detail" class="small-note"></p>
+              </div>
+              <div class="location-panel">
+                <div class="card-label">INCIDENT LOCATION</div><h3 id="location-title">Phone location unavailable</h3>
+                <p id="location-detail">No location was included when this incident started.</p>
+                <a id="map-link" class="button outline map-link" target="_blank" rel="noopener noreferrer" hidden>Open location in Maps <span aria-hidden="true">↗</span></a>
+              </div>
+            </div>
+            <details class="incident-details"><summary>Incident details</summary><dl><div><dt>Reference</dt><dd id="incident-reference" class="mono"></dd></div><div><dt>Peak deviation from 1g</dt><dd id="impact-value"></dd></div><div><dt>Resting tilt</dt><dd id="tilt-value"></dd></div><div><dt>Cancellation deadline</dt><dd id="deadline-value"></dd></div></dl></details>
+          </div>
+        </section>
+
+        <div class="bottom-notes"><p><strong>How status updates work</strong><br>The device reports regularly through the LoRa bridge. No update for 60 seconds marks it offline. The page refreshes every 5 seconds.</p><p><strong>A prototype for controlled testing</strong><br>Incident warnings indicate a possible fall, not a confirmed crash. The system does not contact emergency services.</p></div>
+        <p id="email-disabled" class="notice" hidden>Email notifications are not configured on the server.</p>
+      </section>
+      <noscript><p class="notice">Enable JavaScript to sign in and view device updates.</p></noscript>
+    </main>
+    <footer>Bike Incident Detection &amp; Alert System <span>TTGO · LoRa · Bluetooth</span></footer>
+  </div>
+</body>
+</html>

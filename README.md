@@ -1,6 +1,36 @@
-# Device status update — API 6
+# Private web dashboard
 
-The existing incident/location/email endpoints remain supported. New `POST /devices/bike-001/status` and `GET /devices/bike-001/status` use the same `X-Device-Key` authentication; they are not public dashboard endpoints. Do not embed the device API key in browser code when adding the webpage.
+The existing Render service now serves the dashboard at `/`. Set a separate
+`DASHBOARD_PASSWORD` (at least 12 characters) in Render's Environment settings,
+then sign in using that password. Do not use the TTGO's device API key as the
+dashboard password. No firmware upload or EmailJS template change is needed.
+
+The page shows device connection, last reported operating state, phone-location
+availability, buzzer/calibration status, and the most recent incident with its
+email outcome and location link. It refreshes every 5 seconds. Device status
+is offline after 60 seconds without a report; old state/location availability
+is labelled as last known. A browser/server connection failure is separate from
+an offline device. Incident locations are fixed snapshots, not live tracking.
+Email-service acceptance is not a delivery receipt.
+
+`dashboard.js` implements a separate read-only login and snapshot endpoint.
+The three files in `public/` are plain HTML, CSS and browser JavaScript. Session
+cookies are HttpOnly, Secure and SameSite=Strict, expire after 8 hours, and are
+invalidated by sign-out or server restart. The password stays in server environment
+configuration. Nothing in the public files contains credentials or incident data.
+The device API still requires its existing `X-Device-Key`; a dashboard login cannot
+create/cancel incidents. Password guesses are limited to 10 failures per minute
+for this single-user prototype. The existing server timer runs independently of
+the webpage. Tests use fake data/email senders.
+
+Recipient editing, persistent setup calibration and final email-result retrieval
+on the TTGO remain separate features. This dashboard observes existing operation;
+the physical button still arms/disarms and requests cancellation. Incident storage
+still has the deployment limitations documented below.
+
+## Device status update — API 6
+
+The existing incident/location/email endpoints remain supported. `POST /devices/bike-001/status` and `GET /devices/bike-001/status` use `X-Device-Key` authentication. The webpage uses its separate dashboard session endpoint; the device API key is never embedded in browser code.
 
 POST body (the bridge builds this automatically):
 
@@ -26,7 +56,7 @@ Authenticated incident reads include the stored snapshot. `X-Location-Status` is
 
 The email includes the phone coordinates and a Google Maps link, or says location unavailable. `receivedAgeMs` describes how long before warning creation the BLE packet arrived, not when GPS measured the position. The email identifies the position as a phone-reported snapshot with unknown measurement time/accuracy. It is not live tracking. The existing EmailJS `{{message}}` template is sufficient.
 
-Deploy this server update before uploading the matching BIK3 bridge and v3.2 detector. Source changes alone do not update Render. No live email is sent by the test suite. Durable server storage, dashboard and recipient configuration remain pending.
+Deploy this server update before uploading the matching BIK3 bridge and v3.2 detector. Source changes alone do not update Render. No live email is sent by the test suite. Durable server storage and recipient configuration remain pending.
 
 The documentation below describes the existing incident/email API; references to API 4 are from the previous milestone.
 
@@ -35,7 +65,7 @@ The documentation below describes the existing incident/email API; references to
 The TTGO reports a warning to Render, and a button press requests cancellation
 of that same incident. After its 15-second cancellation deadline, the server can
 request an alert through EmailJS using your connected Gmail account. The web
-dashboard and persistent setup calibration are still pending.
+dashboard is described above; persistent setup calibration is still pending.
 
 ## Set up the existing Render service
 
