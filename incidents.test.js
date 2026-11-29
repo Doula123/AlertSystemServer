@@ -113,7 +113,7 @@ test("HTTP create, authenticated read, cancellation, validation and deadline res
   const headers = { "Content-Type": "application/json", "X-Device-Key": "local-test-key" };
   const post = (path, body, supplied = headers) => fetch(base + path, { method: "POST", headers: supplied, body: JSON.stringify(body) });
   const health = await (await fetch(base + "/health")).json();
-  assert.equal(health.apiVersion, 6);
+  assert.equal(health.apiVersion, 7);
   assert.equal(health.phoneLocationSupported, true);
   assert.equal(health.emailConfigured, false);
   assert.equal(health.incidentApiReady, true);

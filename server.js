@@ -5,6 +5,7 @@ import { ApiError, IncidentStore, validId, CANCELLATION_WINDOW_MS } from "./inci
 import { createEmailSender, EmailNotifier } from "./email.js";
 import { DeviceStatusStore, DEVICE_OFFLINE_AFTER_MS, DEVICE_STATUS_INTERVAL_MS } from "./devices.js";
 import { createDashboard } from "./dashboard.js";
+import { CalibrationRequests } from "./calibration.js";
 
 function send(response, code, body) {
   const json = JSON.stringify(body);
@@ -15,6 +16,7 @@ function send(response, code, body) {
     response.setHeader("X-Notification-Status", body.notificationStatus);
     response.setHeader("X-Location-Status", body.location ? "included" : "unavailable");
   }
+  if (body.calibrationCommand !== undefined) response.setHeader("X-Calibration-Command", String(body.calibrationCommand));
   if (body.lastReport) {
     response.setHeader("X-Device-Boot-Id", body.lastReport.bootId);
     response.setHeader("X-Device-Status-Sequence", String(body.lastReport.sequence));
@@ -48,14 +50,15 @@ export function createIncidentServer({ apiKey, store, deviceId = "bike-001", sen
   devices = new DeviceStatusStore(), dashboardPassword = "", secureCookies = true, dashboardNow = Date.now }) {
   store.emailEnabled = Boolean(sendEmail);
   const notifier = new EmailNotifier(store, sendEmail);
+  const calibration = new CalibrationRequests(devices, dashboardNow);
   const dashboard = createDashboard({ password: dashboardPassword, deviceId, store, devices,
-    readJson, send, secureCookies, now: dashboardNow });
+    readJson, send, calibration, secureCookies, now: dashboardNow });
   const server = createServer(async (request, response) => {
     try {
       const path = new URL(request.url, "http://localhost").pathname;
       if (await dashboard(request, response, path)) return;
       if (request.method === "GET" && path === "/health") {
-        send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 6,
+        send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 7, setupCalibrationSupported: true,
           incidentApiReady: Boolean(apiKey), timerMode: "server", cancellationWindowMs: CANCELLATION_WINDOW_MS,
           emailConfigured: Boolean(sendEmail), notificationProvider: "emailjs", phoneLocationSupported: true,
           deviceStatusSupported: true, deviceStatusIntervalMs: DEVICE_STATUS_INTERVAL_MS,
@@ -72,7 +75,10 @@ export function createIncidentServer({ apiKey, store, deviceId = "bike-001", sen
         let accepted;
         if (request.method === "POST") accepted = devices.update(await readJson(request), deviceId);
         else if (request.method !== "GET") throw new ApiError(405, "Method not allowed");
-        send(response, 200, { ...devices.describe(deviceId), ...(accepted === undefined ? {} : { accepted }) });
+        const snapshot = devices.describe(deviceId);
+        if (accepted) calibration.observe(snapshot.lastReport);
+        send(response, 200, { ...snapshot, ...(accepted === undefined ? {} : { accepted }),
+          calibrationCommand: accepted ? calibration.command(snapshot.lastReport) : 0 });
         return;
       }
 
@@ -85,7 +91,7 @@ export function createIncidentServer({ apiKey, store, deviceId = "bike-001", sen
         if (status && (!validId(body.incidentId) || status.bootId !== body.incidentId.slice(0, 16)))
           throw new ApiError(400, "Device status boot ID does not match incident");
         result = store.create(body, deviceId);
-        if (status) devices.update(status, deviceId); // Old status never blocks cancellation.
+        if (status && devices.update(status, deviceId)) calibration.observe(devices.describe(deviceId).lastReport); // Old status never blocks cancellation.
       } else {
         const match = path.match(/^\/incidents\/([^/]+)(\/cancel)?$/);
         if (!match || !validId(match[1])) throw new ApiError(404, "Endpoint not found");

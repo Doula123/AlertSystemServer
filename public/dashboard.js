@@ -1,4 +1,5 @@
 const $ = (id) => document.getElementById(id);
+let setupSubmitting = false, setupRequestId = 0;
 let snapshot = null, receivedAt = 0, lastSuccess = null, connected = false, polling = false, signedIn = false;
 let generation = 0;
 const states = {
@@ -48,6 +49,7 @@ function showLogin(message = "") {
   signedIn = false; generation++; snapshot = null; lastSuccess = null; connected = false;
   $("dashboard").hidden = true; $("sign-out").hidden = true; $("login-panel").hidden = false;
   $("password").value = "";
+  $("upright-confirmed").checked = false; text("setup-message", "");
   text("login-message", message);
   $("map-link").removeAttribute("href");
   for (const id of ["location-title", "location-detail", "incident-reference", "device-id", "incident-time", "deadline-value", "impact-value", "tilt-value"]) text(id, "");
@@ -98,12 +100,15 @@ function render() {
   text("refresh-note", lastSuccess ? `Page updated ${new Date(lastSuccess).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Updating");
   const state = states[report?.operatingState] || ["Unknown", "Waiting for the first device report."];
   text("operating-state", state[0]);
-  text("operating-detail", report && !online ? "Last reported state. Current operation is unconfirmed." : state[1]);
+  text("operating-detail", report && !online ? "Last reported state. Current operation is unconfirmed." :
+    report?.operatingState === "disarmed" && report.setupVersion === 1 && !report.calibrationReady
+      ? "Complete setup calibration on this page before arming." : state[1]);
   const phone = phones[report?.phoneLocation] || ["Unknown", "Waiting for the first device report."];
   text("phone-state", report && !online ? `Last: ${phone[0]}` : phone[0]);
   text("phone-detail", report && !online ? "Phone availability has not been confirmed by a recent update." : phone[1]);
   text("buzzer-state", !report ? "Unknown" : `${online ? "" : "Last: "}${report.buzzerOn ? "Buzzer on" : "Buzzer off"}`);
   text("calibration-state", !report ? "Calibration status unknown." : `${online ? "" : "Last report: "}${report.calibrationReady ? "Orientation reference ready." : "Orientation reference not ready."}`);
+  renderSetup(report, online, age);
   $("email-disabled").hidden = snapshot.emailConfigured;
   $("incident-empty").hidden = !!incident; $("incident-content").hidden = !incident; $("incident-kind").hidden = !incident;
   text("incident-heading", incident ? "Latest reported event" : "No incidents reported");
@@ -133,6 +138,52 @@ function render() {
   if (location) $("map-link").href = `https://maps.google.com/?q=${location.latitude.toFixed(6)},${location.longitude.toFixed(6)}`;
   else $("map-link").removeAttribute("href");
 }
+
+const setupResults = {
+  queued: "Request queued. Keep the mounted bicycle upright and still; waiting for the TTGO.",
+  measuring: "Calibrating on the TTGO. Keep the mounted bicycle upright and still.",
+  saved: "The TTGO confirmed that the upright reference was saved. Hold its button for five seconds to arm.",
+  rejected: "Calibration was not started. Disarm the device, release its button and wait for incident communication to finish.",
+  timed_out: "No steady reading was obtained within 20 seconds. Keep the assembly still and try again. Any previous reference is retained.",
+  save_failed: "The TTGO could not confirm saving to flash. Check the device and retry. The previous reference remains in use.",
+  sensor_fault: "Calibration stopped because of a sensor fault. Check the sensor and reset the TTGO.",
+  interrupted: "The device restarted before this request completed. Check its saved-reference status and retry if needed.",
+  unconfirmed: "The request result was not confirmed in time. Check the device and its latest saved-reference status before retrying."
+};
+function renderSetup(report, online, age) {
+  const c = snapshot.calibration;
+  const busy = c && ["queued", "measuring"].includes(c.status);
+  if (c?.id === setupRequestId && !busy && !setupSubmitting) { text("setup-message", ""); setupRequestId = 0; }
+  const supported = report?.setupVersion === 1;
+  const canStart = online && age <= 30000 && supported && report.operatingState === "disarmed" &&
+    !report.buzzerOn && report.pendingIncidents === 0 && !busy && !setupSubmitting;
+  $("calibrate-button").disabled = !canStart;
+  $("upright-confirmed").disabled = !canStart;
+  let message = !report ? "Waiting for device status." : !supported ? "Upload the saved-calibration firmware to both TTGOs to enable setup." :
+    !online ? "Device offline. Waiting for a fresh report before setup." :
+    report.operatingState === "calibrating" ? "Calibrating on the TTGO. Keep the bicycle upright and still." :
+    report.calibrationReady ? "Saved upright reference ready." : "Setup required before monitoring can be armed.";
+  if (c) message += " " + (setupResults[c.status] || "");
+  if (online && supported && !busy && report.operatingState !== "disarmed") message += " Disarm before recalibrating.";
+  text("setup-status", message);
+  $("calibrate-button").textContent = busy ? "Calibration in progress…" : report?.calibrationReady ? "Recalibrate upright position" : "Calibrate upright position";
+}
+$("setup-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (setupSubmitting || $("calibrate-button").disabled || !$("upright-confirmed").checked) return;
+  setupSubmitting = true; const version = generation;
+  text("setup-message", "Sending calibration request…"); render();
+  try {
+    const data = await api("/api/dashboard/calibration", { uprightConfirmed: true });
+    if (generation !== version || !signedIn) return;
+    snapshot.calibration = data.calibration; setupRequestId = data.calibration.id;
+    $("upright-confirmed").checked = false;
+    text("setup-message", "Request sent. Success will appear only after the TTGO confirms it saved the reference.");
+    render();
+  } catch (error) {
+    if (generation === version && signedIn) text("setup-message", error.status ? error.message : "Request result unknown. Refresh status before trying again.");
+  } finally { setupSubmitting = false; if (signedIn) render(); }
+});
 
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault(); $("login-button").disabled = true; text("login-message", "Signing in…");

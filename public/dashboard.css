@@ -489,3 +489,9 @@ footer {
     text-align:left;
   }
 }
+
+.setup-panel { margin: 24px 0; padding: 24px; border: 1px solid var(--line, #dbe2d7); border-radius: 20px; background: #fffdf8; }
+.setup-panel h2 { margin: 8px 0 12px; }
+.setup-panel p { line-height: 1.6; }
+.setup-confirm { display: flex; align-items: flex-start; gap: 10px; margin: 18px 0; line-height: 1.5; }
+.setup-confirm input { width: 18px; height: 18px; flex: 0 0 18px; margin: 3px 0 0; accent-color: #285d47; }

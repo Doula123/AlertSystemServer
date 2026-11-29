@@ -11,9 +11,9 @@ const assets = new Map([
 ].map(([url, [file, type]]) => [url, { type, body: readFileSync(new URL(`./public/${file}`, import.meta.url)) }]));
 const digest = (value) => createHash("sha256").update(value).digest();
 
-// A separate, read-only dashboard login. The device API key never goes to the browser.
+// A separate dashboard login for viewing status and requesting setup. The device API key never goes to the browser.
 // Sessions are bounded and kept in memory: a server restart requires signing in again.
-export function createDashboard({ password, deviceId, store, devices, readJson, send,
+export function createDashboard({ password, deviceId, store, devices, readJson, send, calibration,
   secureCookies = true, now = Date.now }) {
   const enabled = typeof password === "string" && password.length >= 12;
   const passwordHash = enabled ? digest(password) : null;
@@ -79,6 +79,13 @@ export function createDashboard({ password, deviceId, store, devices, readJson, 
       send(response, 200, { signedIn: false });
       return true;
     }
+    if (path === "/api/dashboard/calibration" && request.method === "POST") {
+      requireBrowserRequest(request);
+      if (!authorized(request)) throw new ApiError(401, "Sign in to calibrate your device.");
+      const result = calibration.start(deviceId, await readJson(request));
+      send(response, 202, { calibration: result });
+      return true;
+    }
     if (path === "/api/dashboard" && request.method === "GET") {
       if (!authorized(request)) throw new ApiError(401, "Sign in to view your device.");
       let latest = null;
@@ -88,7 +95,7 @@ export function createDashboard({ password, deviceId, store, devices, readJson, 
       }
       send(response, 200, { device: devices.describe(deviceId),
         latestIncident: latest ? store.describe(latest) : null,
-        emailConfigured: store.emailEnabled, refreshIntervalMs: 5000 });
+        calibration: calibration.describe(), emailConfigured: store.emailEnabled, refreshIntervalMs: 5000 });
       return true;
     }
     throw new ApiError(404, "Dashboard endpoint not found");

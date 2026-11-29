@@ -25,7 +25,15 @@ export class DeviceStatusStore {
         typeof body.calibrationReady !== "boolean" || typeof body.buzzerOn !== "boolean" ||
         !Number.isInteger(body.pendingIncidents) || body.pendingIncidents < 0 || body.pendingIncidents > 4)
       throw new ApiError(400, "Invalid device status");
-    return { deviceId, bootId: body.bootId, sequence: body.sequence, uptimeMs: body.uptimeMs,
+    const setup = {};
+    if (body.setupVersion !== undefined || body.calibrationId !== undefined || body.calibrationResult !== undefined) {
+      if (![0, 1].includes(body.setupVersion) || !uint32(body.calibrationId) ||
+          !Number.isInteger(body.calibrationResult) || body.calibrationResult < 0 || body.calibrationResult > 6 ||
+          ((body.calibrationId === 0) !== (body.calibrationResult === 0)) || (!body.setupVersion && body.calibrationId))
+        throw new ApiError(400, "Invalid calibration status");
+      Object.assign(setup, { setupVersion: body.setupVersion, calibrationId: body.calibrationId, calibrationResult: body.calibrationResult });
+    }
+    return { ...setup, deviceId, bootId: body.bootId, sequence: body.sequence, uptimeMs: body.uptimeMs,
       operatingState: body.operatingState, phoneLocation: body.phoneLocation,
       calibrationReady: body.calibrationReady, buzzerOn: body.buzzerOn, pendingIncidents: body.pendingIncidents };
   }

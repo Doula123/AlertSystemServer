@@ -44,6 +44,19 @@
           <article class="status-card"><div class="card-label">LOCAL WARNING</div><h2 id="buzzer-state">—</h2><p id="calibration-state">Calibration status unknown.</p></article>
         </div>
 
+        <section class="setup-panel" aria-labelledby="setup-heading">
+          <div class="eyebrow">DEVICE SETUP</div>
+          <h2 id="setup-heading">Upright calibration</h2>
+          <p>Secure the device in its final mounting position. Keep the bicycle upright and still while calibration runs. Recalibrate after changing the mounting.</p>
+          <p id="setup-status" role="status">Waiting for device status.</p>
+          <form id="setup-form">
+            <label class="setup-confirm"><input id="upright-confirmed" type="checkbox" required> The mounted bicycle is upright and still.</label>
+            <button id="calibrate-button" class="button outline" type="submit" disabled>Calibrate upright position</button>
+          </form>
+          <p id="setup-message" class="form-message" role="status"></p>
+          <p class="small-note">Calibration runs while disarmed and is saved on the TTGO across power loss. Arming reuses the saved reference.</p>
+        </section>
+
         <section class="incident-panel" aria-labelledby="incident-heading">
           <div class="section-heading"><div><div class="eyebrow">LATEST INCIDENT</div><h2 id="incident-heading">No incidents reported</h2></div><span id="incident-kind" class="badge" hidden></span></div>
           <p id="incident-empty" class="empty-copy">When the server receives an incident, its warning status, email result and available location will appear here.</p>

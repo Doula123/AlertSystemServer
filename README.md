@@ -1,9 +1,36 @@
+# Saved setup calibration (v3.4 / BIK4 / API 7)
+
+Deploy this server and upload **both** updated sketches: `ProjectTest` on the bike and
+`BikeLoRaBridge` on the bridge. BIK4 packets are 100 bytes; a BIK3 board cannot
+communicate with a BIK4 board. No Wi-Fi/API/pairing credentials were changed.
+
+1. Keep the device securely mounted, the bicycle upright and still, and monitoring disarmed.
+2. Sign into the webpage, wait for a fresh device report, confirm the upright checkbox and click Calibrate.
+3. The next normal status exchange carries the request through the bridge. The TTGO checks that it is disarmed, healthy, with its button released and no pending incidents.
+4. It obtains one steady second of acceleration (up to 20 seconds to settle), writes a versioned reference into ESP32 NVS with Preferences, and verifies the write. The webpage reports success only after the matching result returns.
+5. Hold the device button for five seconds to arm. Arming fills five seconds of recent history using the saved reference. Disarming, reset and ordinary power loss retain it. Recalibrate after remounting.
+
+A failed recalibration keeps the previous reference. Erasing all flash removes it.
+A fresh device with no valid saved reference cannot arm. The device cannot tell
+whether the bicycle really is upright: correct mounting/setup remains the user’s responsibility.
+
+Commands require an authenticated dashboard session and same-origin request. They
+are tied to the current bike boot, repeated safely, and expire after 60 seconds.
+The device rejects old status replies and duplicate calibration requests. Commands
+are intentionally not resumed after either server or bike restart. Server command
+tracking is temporary; the actual reference lives on the TTGO. Incident/settings
+database persistence and editable email recipients remain separate pending work.
+
+Physical checks still needed: first setup; reset and arm while tilted without
+changing the reference; explicit recalibration; refusal while armed/offline; and
+the normal incident/cancellation/email flow with both updated boards.
+
 # Private web dashboard
 
 The existing Render service now serves the dashboard at `/`. Set a separate
 `DASHBOARD_PASSWORD` (at least 12 characters) in Render's Environment settings,
 then sign in using that password. Do not use the TTGO's device API key as the
-dashboard password. No firmware upload or EmailJS template change is needed.
+dashboard password. The dashboard alone needs no firmware change; saved setup calibration requires the two firmware uploads above. No EmailJS template change is needed for calibration.
 
 The page shows device connection, last reported operating state, phone-location
 availability, buzzer/calibration status, and the most recent incident with its
@@ -13,7 +40,7 @@ is labelled as last known. A browser/server connection failure is separate from
 an offline device. Incident locations are fixed snapshots, not live tracking.
 Email-service acceptance is not a delivery receipt.
 
-`dashboard.js` implements a separate read-only login and snapshot endpoint.
+`dashboard.js` implements a separate login, snapshot endpoint and authenticated setup request.
 The three files in `public/` are plain HTML, CSS and browser JavaScript. Session
 cookies are HttpOnly, Secure and SameSite=Strict, expire after 8 hours, and are
 invalidated by sign-out or server restart. The password stays in server environment
@@ -23,8 +50,8 @@ create/cancel incidents. Password guesses are limited to 10 failures per minute
 for this single-user prototype. The existing server timer runs independently of
 the webpage. Tests use fake data/email senders.
 
-Recipient editing, persistent setup calibration and final email-result retrieval
-on the TTGO remain separate features. This dashboard observes existing operation;
+Recipient editing and final email-result retrieval on the TTGO remain separate features.
+The dashboard observes operation and now supports setup calibration;
 the physical button still arms/disarms and requests cancellation. Incident storage
 still has the deployment limitations documented below.
 
@@ -44,7 +71,7 @@ GET returns `deviceId`, `online`, `lastSeenAtMs`, `ageMs`, `serverTimeMs`, `offl
 
 The bike sends status every 15 seconds and after changes (minimum 2-second spacing). An active incident's ordinary retry includes the latest status as `deviceStatus` in `POST /incidents`, avoiding an additional heartbeat. Such a snapshot is optional for old HTTPS clients. A heartbeat cannot create an incident, reset a cancellation deadline or send email. `devices.js` contains validation, ordering and freshness logic; live state is in RAM, so a server restart starts unknown instead of falsely online.
 
-Increasing status sequences apply across all packets from a bike boot. Duplicate/older reports do not refresh last-seen or replace current state, and delayed reports from up to 32 retired boot IDs are ignored. This is limited prototype ordering, not durable anti-replay protection across server restarts. Old status attached to a valid cancellation never blocks cancellation. GET/POST return `X-Device-Boot-Id` and `X-Device-Status-Sequence` for the latest stored report; the bridge checks them before acknowledging a heartbeat. Status does not fetch final email outcome to the TTGO or implement webpage/OLED/calibration commands.
+Increasing status sequences apply across all packets from a bike boot. Duplicate/older reports do not refresh last-seen or replace current state, and delayed reports from up to 32 retired boot IDs are ignored. This is limited prototype ordering, not durable anti-replay protection across server restarts. Old status attached to a valid cancellation never blocks cancellation. GET/POST return `X-Device-Boot-Id` and `X-Device-Status-Sequence` for the latest stored report; the bridge checks them before acknowledging a heartbeat. Status does not fetch final email outcome to the TTGO. BIK4 status replies now carry setup calibration commands as described above.
 
 Deploy API 6 first, then upload BIK3/v3.2 on both TTGOs. `/health` includes `deviceStatusSupported: true`, `deviceStatusIntervalMs: 15000`, and `deviceOfflineAfterMs: 60000`. Sources installed locally are not automatically deployed to Render. Run `npm test`; tests use fake email sending. Test actual hardware separately, including no-incidents-while-disarmed, online/offline recovery, warning cancellation and sampling gaps under BLE/LoRa activity.
 
@@ -65,7 +92,7 @@ The documentation below describes the existing incident/email API; references to
 The TTGO reports a warning to Render, and a button press requests cancellation
 of that same incident. After its 15-second cancellation deadline, the server can
 request an alert through EmailJS using your connected Gmail account. The web
-dashboard is described above; persistent setup calibration is still pending.
+dashboard and persistent setup calibration are described above.
 
 ## Set up the existing Render service
 

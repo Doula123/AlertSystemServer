@@ -73,7 +73,7 @@ test("authenticated HTTP status, incident snapshots, cancellation ordering and o
   const post = (path, body) => fetch(base + path, { method: "POST", headers, body: JSON.stringify(body) });
   const health = await (await fetch(base + "/health")).json();
   assert.equal(health.deviceStatusSupported, true);
-  assert.equal(health.apiVersion, 6);
+  assert.equal(health.apiVersion, 7);
   assert.equal((await fetch(base + path)).status, 401);
   assert.equal((await fetch(base + path, { method: "POST", body: "{}" })).status, 401);
   assert.equal((await get()).lastReport, null);
