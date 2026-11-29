@@ -157,14 +157,26 @@ function renderSetup(report, online, age) {
   const supported = report?.setupVersion === 1;
   const canStart = online && age <= 30000 && supported && report.operatingState === "disarmed" &&
     !report.buzzerOn && report.pendingIncidents === 0 && !busy && !setupSubmitting;
+  const unavailable = setupSubmitting ? "Sending your calibration request. Please wait." :
+    !connected ? "Calibration is unavailable because the page cannot reach the server. Reconnect and refresh the page." :
+    !report ? "Waiting for a device update. Power on the bike detector and LoRa bridge, and connect the bridge to Wi-Fi." :
+    !online || age > 30000 ? "Calibration needs a recent device update. Check that the bike detector and LoRa bridge are powered on and the bridge is connected to Wi-Fi." :
+    !supported ? "Calibration needs updated firmware on the bike detector and LoRa bridge. Upload the saved-calibration update, then wait for a new device report." :
+    busy || report.operatingState === "calibrating" ? "Calibration is already in progress. Keep the bicycle upright and still, and wait for confirmation." :
+    report.operatingState === "fault" ? "Calibration is unavailable because the device reports a sensor fault. Check the accelerometer connection and reset the bike TTGO." :
+    report.operatingState === "warning" || report.buzzerOn ? "Finish or cancel the active warning before calibrating." :
+    report.pendingIncidents > 0 ? "Waiting for incident communication to finish. Keep the bike detector and LoRa bridge powered on, with the bridge connected to Wi-Fi." :
+    report.operatingState !== "disarmed" ? "Disarm the bike device by holding its button for five seconds, then wait for the page to update." : "";
   $("calibrate-button").disabled = !canStart;
   $("upright-confirmed").disabled = !canStart;
-  let message = !report ? "Waiting for device status." : !supported ? "Upload the saved-calibration firmware to both TTGOs to enable setup." :
+  text("setup-unavailable", unavailable);
+  $("setup-unavailable").hidden = canStart;
+  $("setup-status").hidden = !report && !c;
+  let message = !report ? "Waiting for device status." : !supported ? "Setup calibration is not supported by the reported firmware." :
     !online ? "Device offline. Waiting for a fresh report before setup." :
     report.operatingState === "calibrating" ? "Calibrating on the TTGO. Keep the bicycle upright and still." :
     report.calibrationReady ? "Saved upright reference ready." : "Setup required before monitoring can be armed.";
   if (c) message += " " + (setupResults[c.status] || "");
-  if (online && supported && !busy && report.operatingState !== "disarmed") message += " Disarm before recalibrating.";
   text("setup-status", message);
   $("calibrate-button").textContent = busy ? "Calibration in progress…" : report?.calibrationReady ? "Recalibrate upright position" : "Calibrate upright position";
 }

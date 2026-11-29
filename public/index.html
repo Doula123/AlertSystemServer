@@ -49,9 +49,10 @@
           <h2 id="setup-heading">Upright calibration</h2>
           <p>Secure the device in its final mounting position. Keep the bicycle upright and still while calibration runs. Recalibrate after changing the mounting.</p>
           <p id="setup-status" role="status">Waiting for device status.</p>
+          <p id="setup-unavailable" class="setup-hint" role="status">Waiting for a device update. Power on the bike detector and LoRa bridge, and connect the bridge to Wi-Fi.</p>
           <form id="setup-form">
-            <label class="setup-confirm"><input id="upright-confirmed" type="checkbox" required> The mounted bicycle is upright and still.</label>
-            <button id="calibrate-button" class="button outline" type="submit" disabled>Calibrate upright position</button>
+            <label class="setup-confirm"><input id="upright-confirmed" type="checkbox" required disabled aria-describedby="setup-unavailable"> The mounted bicycle is upright and still.</label>
+            <button id="calibrate-button" class="button outline" type="submit" disabled aria-describedby="setup-unavailable">Calibrate upright position</button>
           </form>
           <p id="setup-message" class="form-message" role="status"></p>
           <p class="small-note">Calibration runs while disarmed and is saved on the TTGO across power loss. Arming reuses the saved reference.</p>

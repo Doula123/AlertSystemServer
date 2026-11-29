@@ -499,3 +499,5 @@ footer {
 .setup-panel .form-message:empty { display: none; }
 .setup-panel > .small-note { margin: 16px 0 0; }
 .setup-panel button:disabled { cursor: not-allowed; }
+.setup-hint { padding: 12px 14px; border-left: 3px solid #a5b69c; border-radius: 4px; background: #edf1e8; font-size: 14px; }
+.setup-confirm:has(input:disabled), .setup-confirm input:disabled { cursor: not-allowed; }
