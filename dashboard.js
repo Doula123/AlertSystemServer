@@ -86,16 +86,21 @@ export function createDashboard({ password, deviceId, store, devices, readJson, 
       send(response, 202, { calibration: result });
       return true;
     }
+    if (path === "/api/dashboard/contact" && request.method === "POST") {
+      requireBrowserRequest(request);
+      if (!authorized(request)) throw new ApiError(401, "Sign in to update the alert contact.");
+      const contact = await store.updateSettings(await readJson(request));
+      send(response, 200, { contact });
+      return true;
+    }
     if (path === "/api/dashboard" && request.method === "GET") {
       if (!authorized(request)) throw new ApiError(401, "Sign in to view your device.");
-      let latest = null;
-      for (const record of store.records.values()) {
-        if (record.deviceId === deviceId && Number.isFinite(record.receivedAtMs) &&
-            (!latest || record.receivedAtMs >= latest.receivedAtMs)) latest = record;
-      }
+      const latest = await store.latest(deviceId);
+      const contact = await store.getSettings();
       send(response, 200, { device: devices.describe(deviceId),
         latestIncident: latest ? store.describe(latest) : null,
-        calibration: calibration.describe(), emailConfigured: store.emailEnabled, refreshIntervalMs: 5000 });
+        calibration: calibration.describe(), emailConfigured: store.emailEnabled, contact,
+        storageMode: store.storageMode, refreshIntervalMs: 5000 });
       return true;
     }
     throw new ApiError(404, "Dashboard endpoint not found");

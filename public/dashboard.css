@@ -157,6 +157,15 @@ p {
   display:grid;
   gap:12px;
 }
+.contact-form { display:grid; gap:10px; max-width:650px; }
+.contact-panel { padding:24px; margin-bottom:24px; }
+.contact-panel > .small-note { margin:16px 0 0; }
+.contact-panel .form-message:empty { display:none; }
+.contact-form label { font-size:14px; font-weight:600; }
+.contact-controls { display:flex; gap:12px; flex-wrap:wrap; }
+.contact-controls input { flex:1 1 240px; min-width:0; border:1px solid #b7c5b9; border-radius:6px; padding:12px; background:white; color:inherit; }
+.contact-controls .button { flex-shrink:0; }
+.form-message.success { color:var(--green); }
 .login-form label {
   font-size:13px;
   font-weight:600;

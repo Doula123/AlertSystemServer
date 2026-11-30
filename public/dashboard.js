@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 let setupSubmitting = false, setupRequestId = 0;
+let contactDirty = false, contactSubmitting = false;
 let snapshot = null, receivedAt = 0, lastSuccess = null, connected = false, polling = false, signedIn = false;
 let generation = 0;
 const states = {
@@ -27,6 +28,7 @@ const emails = {
   cancelled: ["Not sent · cancelled", "The server accepted cancellation before the deadline."],
   disabled: ["Not enabled", "Email sending was not enabled for this incident."],
   not_implemented: ["Not enabled", "This incident was recorded before email sending was enabled."],
+  no_recipient: ["Not sent · no contact", "No contact email was saved for this incident. Save a contact for future alerts."],
 };
 const text = (id, value) => { $(id).textContent = value; };
 const dateText = (ms) => Number.isFinite(ms) ? new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "medium" }) : "—";
@@ -49,6 +51,7 @@ function showLogin(message = "") {
   signedIn = false; generation++; snapshot = null; lastSuccess = null; connected = false;
   $("dashboard").hidden = true; $("sign-out").hidden = true; $("login-panel").hidden = false;
   $("password").value = "";
+  $("contact-email").value = ""; contactDirty = false; text("contact-message", "");
   $("upright-confirmed").checked = false; text("setup-message", "");
   text("login-message", message);
   $("map-link").removeAttribute("href");
@@ -109,6 +112,7 @@ function render() {
   text("buzzer-state", !report ? "Unknown" : `${online ? "" : "Last: "}${report.buzzerOn ? "Buzzer on" : "Buzzer off"}`);
   text("calibration-state", !report ? "Calibration status unknown." : `${online ? "" : "Last report: "}${report.calibrationReady ? "Orientation reference ready." : "Orientation reference not ready."}`);
   renderSetup(report, online, age);
+  renderContact();
   $("email-disabled").hidden = snapshot.emailConfigured;
   $("incident-empty").hidden = !!incident; $("incident-content").hidden = !incident; $("incident-kind").hidden = !incident;
   text("incident-heading", incident ? "Latest reported event" : "No incidents reported");
@@ -138,6 +142,41 @@ function render() {
   if (location) $("map-link").href = `https://maps.google.com/?q=${location.latitude.toFixed(6)},${location.longitude.toFixed(6)}`;
   else $("map-link").removeAttribute("href");
 }
+
+function renderContact() {
+  const contact = snapshot.contact;
+  if (!contactDirty && !contactSubmitting && document.activeElement !== $("contact-email"))
+    $("contact-email").value = contact?.recipientEmail || "";
+  $("contact-save").disabled = !connected || contactSubmitting;
+  $("contact-email").disabled = contactSubmitting;
+  text("contact-status", !connected ? "Server connection lost. The saved contact cannot currently be confirmed." :
+    !contact?.recipientEmail ? "Save a contact email before testing alerts. Detection and cancellation still work without a contact." :
+    `Saved contact: ${contact.recipientEmail}. ${snapshot.storageMode === "postgres" ? "Saved across server restarts." : "Local storage only."}`);
+}
+$("contact-email").addEventListener("input", () => {
+  contactDirty = true; text("contact-message", ""); $("contact-message").classList.remove("success");
+});
+$("contact-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (contactSubmitting || !signedIn || !connected) return;
+  contactSubmitting = true; const version = generation;
+  text("contact-message", "Saving contact…"); $("contact-message").classList.remove("success"); renderContact();
+  try {
+    const data = await api("/api/dashboard/contact", { recipientEmail: $("contact-email").value });
+    if (generation !== version || !signedIn) return;
+    snapshot.contact = data.contact; contactDirty = false;
+    $("contact-email").value = data.contact.recipientEmail;
+    // A concurrent poll might contain the pre-save value. Ignore that old snapshot.
+    generation++;
+    text("contact-message", "Contact saved. New incidents will use this address.");
+    $("contact-message").classList.add("success");
+  } catch (error) {
+    if (generation === version && signedIn) {
+      if (error.status === 401) showLogin("Your session ended. Sign in to save the contact.");
+      else text("contact-message", error.status ? error.message : "Save result unconfirmed. Refresh and check the saved contact before trying again.");
+    }
+  } finally { contactSubmitting = false; if (signedIn && snapshot) renderContact(); }
+});
 
 const setupResults = {
   queued: "Request queued. Keep the mounted bicycle upright and still; waiting for the TTGO.",

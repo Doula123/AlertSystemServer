@@ -1,11 +1,12 @@
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { ApiError, IncidentStore, validId, CANCELLATION_WINDOW_MS } from "./incidents.js";
+import { ApiError, validId, CANCELLATION_WINDOW_MS } from "./incidents.js";
 import { createEmailSender, EmailNotifier } from "./email.js";
 import { DeviceStatusStore, DEVICE_OFFLINE_AFTER_MS, DEVICE_STATUS_INTERVAL_MS } from "./devices.js";
 import { createDashboard } from "./dashboard.js";
 import { CalibrationRequests } from "./calibration.js";
+import { openStore } from "./database.js";
 
 function send(response, code, body) {
   const json = JSON.stringify(body);
@@ -58,7 +59,9 @@ export function createIncidentServer({ apiKey, store, deviceId = "bike-001", sen
       const path = new URL(request.url, "http://localhost").pathname;
       if (await dashboard(request, response, path)) return;
       if (request.method === "GET" && path === "/health") {
-        send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 7, setupCalibrationSupported: true,
+        if (store.storageMode === "postgres") await store.getSettings();
+        send(response, 200, { status: "ok", service: "bike-incident-server", apiVersion: 8, setupCalibrationSupported: true,
+          storageMode: store.storageMode, contactSettingsSupported: true,
           incidentApiReady: Boolean(apiKey), timerMode: "server", cancellationWindowMs: CANCELLATION_WINDOW_MS,
           emailConfigured: Boolean(sendEmail), notificationProvider: "emailjs", phoneLocationSupported: true,
           deviceStatusSupported: true, deviceStatusIntervalMs: DEVICE_STATUS_INTERVAL_MS,
@@ -90,16 +93,16 @@ export function createIncidentServer({ apiKey, store, deviceId = "bike-001", sen
         const status = body?.deviceStatus == null ? null : devices.validate(body.deviceStatus, deviceId);
         if (status && (!validId(body.incidentId) || status.bootId !== body.incidentId.slice(0, 16)))
           throw new ApiError(400, "Device status boot ID does not match incident");
-        result = store.create(body, deviceId);
+        result = await store.create(body, deviceId);
         if (status && devices.update(status, deviceId)) calibration.observe(devices.describe(deviceId).lastReport); // Old status never blocks cancellation.
       } else {
         const match = path.match(/^\/incidents\/([^/]+)(\/cancel)?$/);
         if (!match || !validId(match[1])) throw new ApiError(404, "Endpoint not found");
         if (request.method === "POST" && match[2]) {
           await readJson(request);
-          result = store.cancel(match[1], deviceId);
+          result = await store.cancel(match[1], deviceId);
         }
-        else if (request.method === "GET" && !match[2]) result = { code: 200, record: store.get(match[1], deviceId) };
+        else if (request.method === "GET" && !match[2]) result = { code: 200, record: await store.get(match[1], deviceId) };
         else throw new ApiError(405, "Method not allowed");
       }
       send(response, result.code, store.describe(result.record));
@@ -124,7 +127,7 @@ export function createIncidentServer({ apiKey, store, deviceId = "bike-001", sen
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT || 3000);
-  const store = new IncidentStore(process.env.DATA_FILE || "data/incidents.json");
+  const store = await openStore();
   const apiKey = process.env.DEVICE_API_KEY || "";
   const sendEmail = createEmailSender();
   if (!apiKey) console.warn("Set DEVICE_API_KEY to enable incident reporting and cancellation.");
@@ -133,6 +136,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const dashboardPassword = process.env.DASHBOARD_PASSWORD || "";
   if (dashboardPassword.length < 12) console.warn("Set DASHBOARD_PASSWORD (at least 12 characters) to enable dashboard sign-in.");
   const server = createIncidentServer({ apiKey, store, sendEmail, dashboardPassword });
+  server.once("close", () => { void store.close?.(); });
   server.listen(port, "0.0.0.0", () => {
     console.log(`Bike incident server listening on port ${server.address().port}`);
   });

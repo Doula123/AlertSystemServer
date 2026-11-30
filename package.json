@@ -1,13 +1,15 @@
 {
   "name": "bike-incident-server",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --env-file-if-exists=.env server.js",
-    "test": "node --test"
+    "start": "node --env-file-if-exists=.env server.js"
   },
   "engines": {
     "node": ">=22.0.0 <23.0.0"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
   }
 }

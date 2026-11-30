@@ -58,6 +58,19 @@
           <p class="small-note">Calibration runs while disarmed and is saved on the TTGO across power loss. Arming reuses the saved reference.</p>
         </section>
 
+        <section class="incident-panel contact-panel" aria-labelledby="contact-heading">
+          <div class="eyebrow">ALERT CONTACT</div>
+          <h2 id="contact-heading">Contact email</h2>
+          <p>An uncancelled incident sends an email to this contact. Changes apply to new incidents.</p>
+          <form id="contact-form" class="contact-form">
+            <label for="contact-email">Email address</label>
+            <div class="contact-controls"><input id="contact-email" name="email" type="email" autocomplete="email" required maxlength="254" aria-describedby="contact-status">
+            <button id="contact-save" class="button primary" type="submit">Save contact</button></div>
+            <p id="contact-message" class="form-message" role="status"></p>
+          </form>
+          <p id="contact-status" class="small-note">Loading the saved contact…</p>
+        </section>
+
         <section class="incident-panel" aria-labelledby="incident-heading">
           <div class="section-heading"><div><div class="eyebrow">LATEST INCIDENT</div><h2 id="incident-heading">No incidents reported</h2></div><span id="incident-kind" class="badge" hidden></span></div>
           <p id="incident-empty" class="empty-copy">When the server receives an incident, its warning status, email result and available location will appear here.</p>

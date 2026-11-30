@@ -1,4 +1,4 @@
-// EmailJS sends using the Gmail account and recipient configured in its dashboard.
+// EmailJS uses the saved incident recipient via the template's {{to_email}} field.
 // HTTPS works on Render Free; no SMTP library or extra package is needed.
 export function createEmailSender(env = process.env, request = fetch) {
   const service = env.EMAILJS_SERVICE_ID?.trim();
@@ -10,6 +10,7 @@ export function createEmailSender(env = process.env, request = fetch) {
     throw new Error("Set EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID and EMAILJS_PUBLIC_KEY together.");
 
   return async (incident) => {
+    if (!incident.recipientEmail) return { notificationStatus: "no_recipient", notificationHttpStatus: null };
     const manual = incident.kind === "manual_test";
     const location = incident.location;
     const positionText = location ? [
@@ -21,6 +22,7 @@ export function createEmailSender(env = process.env, request = fetch) {
       service_id: service, template_id: template, user_id: publicKey,
       ...(privateKey ? { accessToken: privateKey } : {}),
       template_params: {
+        to_email: incident.recipientEmail,
         alert_title: manual ? "TEST alert - cancellation window ended" : "Possible bicycle incident",
         message: [
           manual ? "This is a manual test of the SOEN 422 bicycle incident prototype." :
@@ -61,39 +63,28 @@ export class EmailNotifier {
     this.log = log;
     this.busy = false;
     this.nextAttemptMs = 0;
-    // Restart during a send: its outcome is unknown. Check EmailJS history manually.
-    for (const record of store.records.values()) {
-      if (record.notificationStatus === "sending") {
-        store.save({ ...record, notificationStatus: "unknown" });
-        log(`EMAIL ${record.incidentId}: UNKNOWN after restart; check EmailJS history.`);
-      }
-    }
   }
 
   async tick() {
     if (!this.sendEmail || this.busy || this.store.now() < this.nextAttemptMs) return;
-    const due = [...this.store.records.values()].find((record) =>
-      record.notificationStatus === "waiting" && this.store.current(record).status === "expired");
-    if (!due) return;
-
     this.busy = true;
+    let claimed;
     try {
-      // Claim on disk BEFORE the network call. Repeated ticks/incident reports cannot resend it.
-      const claimed = this.store.save({ ...due, status: "expired", notificationStatus: "sending",
-        notificationAttemptAtMs: this.store.now() });
-      this.log(`EMAIL ${due.incidentId}: SENDING after cancellation deadline.`);
+      // Database claim commits BEFORE the network call, including across server restarts.
+      claimed = await this.store.claimEmail();
+      if (!claimed) return;
+      this.log(`EMAIL ${claimed.incidentId}: SENDING after cancellation deadline.`);
       const result = await this.sendEmail(claimed);
-      const current = this.store.records.get(due.incidentId);
-      this.store.save({ ...current, ...result, notificationFinishedAtMs: this.store.now() });
-      this.log(`EMAIL ${due.incidentId}: ${result.notificationStatus.toUpperCase()}` +
+      await this.store.finishEmail(claimed.incidentId, result);
+      this.log(`EMAIL ${claimed.incidentId}: ${result.notificationStatus.toUpperCase()}` +
         (result.notificationHttpStatus ? ` (HTTP ${result.notificationHttpStatus})` : "") +
         (result.notificationStatus === "accepted" ? " - provider accepted; check recipient inbox." :
           " - check EmailJS history/settings; no automatic resend."));
     } catch {
       // If saving failed after sending, the stored 'sending' claim prevents another attempt.
-      this.log(`EMAIL ${due.incidentId}: processing/storage error; check incident status and EmailJS history.`);
+      this.log(`EMAIL ${claimed?.incidentId || "CHECK"}: processing/storage error; check incident status and EmailJS history.`);
     } finally {
-      this.nextAttemptMs = this.store.now() + 1000; // EmailJS allows one request per second.
+      if (claimed) this.nextAttemptMs = this.store.now() + 1000; // EmailJS allows one request per second.
       this.busy = false;
     }
   }
